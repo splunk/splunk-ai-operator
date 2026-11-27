@@ -44,8 +44,8 @@
     "image-snapshot"
   ],
   "liveSmoke": {
-    "status": "pending",
-    "prerequisite": "Reviewed target paired with the baseline carrier and schema, reachable through an approved fixture pull source."
+    "status": "passed",
+    "evidence": "mpr-206-live-results.json"
   },
   "preflightDecisions": [
     {
