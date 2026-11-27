@@ -201,6 +201,11 @@ images in the cluster is separate: the installer is given a Secret **reference**
 the mirror, and every pod, including the schema Job, must list it in
 `images.imagePullSecrets` (see the pull-secret note in `profile-contract.md`).
 
+For an in-place AgentRuntime base-image upgrade or rollback, the
+[configuration transition procedure](configuration-transition.md) uses
+`preflight-transition` with both approved candidates and the staged operator
+image mappings.
+
 ## Preflight and comparison
 
 `verify` checks one profile and exits non-zero naming the offending component:

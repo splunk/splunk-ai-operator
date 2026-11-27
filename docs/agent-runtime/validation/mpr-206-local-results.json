@@ -1,0 +1,148 @@
+{
+  "recordType": "agent-runtime-local-transition-validation",
+  "baseCommit": "83d8ae87d613430ff16bd61ab400517c589adf82",
+  "checkedDate": "2026-11-27",
+  "scope": "Local preflight and reconciliation tests for cpuOnly and fullfeature. Image references and digests in this report are synthetic.",
+  "suite": {
+    "packagesPassed": 25,
+    "passedTestAndSubtestEvents": 1204,
+    "optInTestsSkipped": [
+      "TestLive_ResolvesRealPublicImages",
+      "TestLive_MirrorsARealImageIntact",
+      "TestLive_MirrorsTheCandidatesFromECR",
+      "TestReconcile",
+      "TestReconcileOpenTelemetryCollector",
+      "TestStorageClient_ListObjects/S3_client_(will_fail_without_credentials)"
+    ]
+  },
+  "focusedChecksPassed": [
+    "TestRuntimeReconcileReversibleTransition/cpuOnly",
+    "TestRuntimeReconcileReversibleTransition/fullfeature",
+    "TestPreflightTransitionCommand/cpuOnly/upgrade",
+    "TestPreflightTransitionCommand/cpuOnly/rollback",
+    "TestPreflightTransitionCommand/cpuOnly/stage_only_a_new_target_alias",
+    "TestPreflightTransitionCommand/cpuOnly/reject_before_issuing_patch/checkpoint_change",
+    "TestPreflightTransitionCommand/cpuOnly/reject_before_issuing_patch/profile_change",
+    "TestPreflightTransitionCommand/cpuOnly/reject_before_issuing_patch/unapproved_setting",
+    "TestPreflightTransitionCommand/cpuOnly/reject_before_issuing_patch/schema_digest_change",
+    "TestPreflightTransitionCommand/cpuOnly/reject_before_issuing_patch/unresolved_tag",
+    "TestPreflightTransitionCommand/cpuOnly/reject_before_issuing_patch",
+    "TestPreflightTransitionCommand/cpuOnly",
+    "TestPreflightTransitionCommand/fullfeature/upgrade",
+    "TestPreflightTransitionCommand/fullfeature/rollback",
+    "TestPreflightTransitionCommand/fullfeature/stage_only_a_new_target_alias",
+    "TestPreflightTransitionCommand/fullfeature/reject_before_issuing_patch/checkpoint_change",
+    "TestPreflightTransitionCommand/fullfeature/reject_before_issuing_patch/profile_change",
+    "TestPreflightTransitionCommand/fullfeature/reject_before_issuing_patch/unapproved_setting",
+    "TestPreflightTransitionCommand/fullfeature/reject_before_issuing_patch/schema_digest_change",
+    "TestPreflightTransitionCommand/fullfeature/reject_before_issuing_patch/unresolved_tag",
+    "TestPreflightTransitionCommand/fullfeature/reject_before_issuing_patch",
+    "TestPreflightTransitionCommand/fullfeature"
+  ],
+  "linuxAmd64BuildsPassed": [
+    "agentruntime-live",
+    "image-snapshot"
+  ],
+  "liveSmoke": {
+    "status": "pending",
+    "prerequisite": "Reviewed target paired with the baseline carrier and schema, reachable through an approved fixture pull source."
+  },
+  "preflightDecisions": [
+    {
+      "direction": "upgrade",
+      "profile": "cpuOnly",
+      "platform": "tier/tier",
+      "provider": "mltk",
+      "approvalSHA256": "db1af243da7e49a53cbfab7ecb36edd1d75bc45ac431f001a105806aced48e45",
+      "fromVersion": "v2.0.0",
+      "fromCandidateSHA256": "38f08fd8ba8c3a5b85be2be2e555402f78d4d07b9ed5e5757249c35faf6632f1",
+      "toVersion": "v2.1.0",
+      "toCandidateSHA256": "d079abbe2fec85e4298da9531bff3bdba3cbba129a3b63b4205de59fad16b1b9",
+      "toLogLevel": "warning",
+      "verifiedImages": {
+        "baseline": "registry.example/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "carrier": "registry.example/carrier@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "schema": "registry.example/schema@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "slim": "registry.example/slim@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "target": "registry.example/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "direction": "rollback",
+      "profile": "cpuOnly",
+      "platform": "tier/tier",
+      "provider": "mltk",
+      "approvalSHA256": "db1af243da7e49a53cbfab7ecb36edd1d75bc45ac431f001a105806aced48e45",
+      "fromVersion": "v2.1.0",
+      "fromCandidateSHA256": "d079abbe2fec85e4298da9531bff3bdba3cbba129a3b63b4205de59fad16b1b9",
+      "fromLogLevel": "warning",
+      "toVersion": "v2.0.0",
+      "toCandidateSHA256": "38f08fd8ba8c3a5b85be2be2e555402f78d4d07b9ed5e5757249c35faf6632f1",
+      "verifiedImages": {
+        "baseline": "registry.example/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "carrier": "registry.example/carrier@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "schema": "registry.example/schema@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "slim": "registry.example/slim@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "target": "registry.example/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "direction": "upgrade",
+      "profile": "fullfeature",
+      "platform": "tier/tier",
+      "provider": "mltk",
+      "approvalSHA256": "67e55d4f8f9efb04a4c9cb09ba933be968a97e37ab427bb913dd408d33e3de10",
+      "fromVersion": "v2.0.0",
+      "fromCandidateSHA256": "38f08fd8ba8c3a5b85be2be2e555402f78d4d07b9ed5e5757249c35faf6632f1",
+      "toVersion": "v2.1.0",
+      "toCandidateSHA256": "d079abbe2fec85e4298da9531bff3bdba3cbba129a3b63b4205de59fad16b1b9",
+      "toLogLevel": "warning",
+      "verifiedImages": {
+        "baseline": "registry.example/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "carrier": "registry.example/carrier@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "schema": "registry.example/schema@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "slim": "registry.example/slim@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "target": "registry.example/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "direction": "rollback",
+      "profile": "fullfeature",
+      "platform": "tier/tier",
+      "provider": "mltk",
+      "approvalSHA256": "67e55d4f8f9efb04a4c9cb09ba933be968a97e37ab427bb913dd408d33e3de10",
+      "fromVersion": "v2.1.0",
+      "fromCandidateSHA256": "d079abbe2fec85e4298da9531bff3bdba3cbba129a3b63b4205de59fad16b1b9",
+      "fromLogLevel": "warning",
+      "toVersion": "v2.0.0",
+      "toCandidateSHA256": "38f08fd8ba8c3a5b85be2be2e555402f78d4d07b9ed5e5757249c35faf6632f1",
+      "verifiedImages": {
+        "baseline": "registry.example/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "carrier": "registry.example/carrier@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "schema": "registry.example/schema@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "slim": "registry.example/slim@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "target": "registry.example/runtime@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    }
+  ],
+  "transitionSnapshots": [
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":0,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":0,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":0,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":0,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":0,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"3","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"54cc619175f8b151","uid":"healthy-deployment"},"phase":"baseline","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":1,"reason":"PodsNotReady","status":"False"},"AgentRuntimeEndpointReady":{"observedGeneration":1,"reason":"EndpointTargetMismatch","status":"False"},"AgentRuntimeServiceReady":{"observedGeneration":1,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":1,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":1,"reason":"PodsNotReady","status":"False"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"warning","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"4","runtimeImage":"runtime.example/base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","templateHash":"5454a7fb575dad6c","uid":"healthy-deployment"},"phase":"upgrading","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":1,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":1,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":1,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":1,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":1,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"warning","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"5","runtimeImage":"runtime.example/base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","templateHash":"5454a7fb575dad6c","uid":"healthy-deployment"},"phase":"upgraded","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"PodsNotReady","status":"False"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"EndpointTargetMismatch","status":"False"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"PodsNotReady","status":"False"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"6","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"54cc619175f8b151","uid":"healthy-deployment"},"phase":"rolling-back","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"7","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"54cc619175f8b151","uid":"healthy-deployment"},"phase":"rolled-back","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"DeploymentTemplatePending","status":"False"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"EndpointTargetMismatch","status":"False"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"DeploymentTemplatePending","status":"False"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"8","runtimeImage":"runtime.example/base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","templateHash":"e55fdee9388bd359","uid":"healthy-deployment"},"phase":"stale-observation","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"RolloutDeadlineExceeded","status":"False"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"EndpointTargetMismatch","status":"False"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"RolloutDeadlineExceeded","status":"False"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"9","runtimeImage":"runtime.example/base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","templateHash":"e55fdee9388bd359","uid":"healthy-deployment"},"phase":"failed","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"11","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"54cc619175f8b151","uid":"healthy-deployment"},"phase":"recovered","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"11","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"54cc619175f8b151","uid":"healthy-deployment"},"phase":"unchanged","profile":"cpuOnly","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":0,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":0,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":0,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":0,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":0,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"3","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"5e8482f370af317c","uid":"healthy-deployment"},"phase":"baseline","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":1,"reason":"PodsNotReady","status":"False"},"AgentRuntimeEndpointReady":{"observedGeneration":1,"reason":"EndpointTargetMismatch","status":"False"},"AgentRuntimeServiceReady":{"observedGeneration":1,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":1,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":1,"reason":"PodsNotReady","status":"False"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"warning","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"4","runtimeImage":"runtime.example/base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","templateHash":"2deb2360d2477666","uid":"healthy-deployment"},"phase":"upgrading","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":1,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":1,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":1,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":1,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":1,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"warning","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"5","runtimeImage":"runtime.example/base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","templateHash":"2deb2360d2477666","uid":"healthy-deployment"},"phase":"upgraded","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"PodsNotReady","status":"False"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"EndpointTargetMismatch","status":"False"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"PodsNotReady","status":"False"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"6","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"5e8482f370af317c","uid":"healthy-deployment"},"phase":"rolling-back","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"7","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"5e8482f370af317c","uid":"healthy-deployment"},"phase":"rolled-back","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"DeploymentTemplatePending","status":"False"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"EndpointTargetMismatch","status":"False"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"DeploymentTemplatePending","status":"False"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"8","runtimeImage":"runtime.example/base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","templateHash":"f68dff8b1c00c0c2","uid":"healthy-deployment"},"phase":"stale-observation","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"RolloutDeadlineExceeded","status":"False"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"EndpointTargetMismatch","status":"False"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"RolloutDeadlineExceeded","status":"False"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"9","runtimeImage":"runtime.example/base@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","templateHash":"f68dff8b1c00c0c2","uid":"healthy-deployment"},"phase":"failed","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"11","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"5e8482f370af317c","uid":"healthy-deployment"},"phase":"recovered","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}},
+    {"conditions":{"AgentRuntimeDeploymentReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeEndpointReady":{"observedGeneration":2,"reason":"Available","status":"True"},"AgentRuntimeServiceReady":{"observedGeneration":2,"reason":"Configured","status":"True"},"PostgresSchemaSetupReady":{"observedGeneration":2,"reason":"Succeeded","status":"True"},"Ready":{"observedGeneration":2,"reason":"Available","status":"True"}},"deployment":{"carrierImage":"docker.io/splunk/agent-runtime-provider-mltk:test","checkpointSecretRef":"checkpoint","logLevel":"info","name":"schema-lifecycle-agentruntime-deployment","resourceVersion":"11","runtimeImage":"runtime.example/base@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","templateHash":"5e8482f370af317c","uid":"healthy-deployment"},"phase":"unchanged","profile":"fullfeature","schemaJob":{"appliedHash":"a85004b3375edd8e","checkpointSecretRef":"checkpoint","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"schema-lifecycle-schema-a85004b3375edd8e","resourceVersion":"2"},"service":{"clusterIP":"10.96.0.8","name":"schema-lifecycle-svc","uid":"healthy-service"}}
+  ]
+}
