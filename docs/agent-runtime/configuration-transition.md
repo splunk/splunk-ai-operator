@@ -114,8 +114,15 @@ calling `kubectl rollout undo` is overwritten by reconciliation.
 The [MPR-204 evidence](validation/mpr-204-live-results.json) records the proposed
 baseline Runtime, carrier and schema digests. That run established checkpoint
 wiring through pod replacement. It supplies baseline evidence for this
-procedure. A separate reviewed target and transition run establish upgrade and
-rollback evidence.
+procedure.
+
+On 27 November 2026, the isolated `agentruntime-dev` smoke switched from that
+baseline to ECR build `202609171813-23bf6e41bd86` and restored the baseline.
+The test verified the pinned image at each ready endpoint and retained the
+Service identity, carrier, schema Job, checkpoint reference and synthetic SQL
+marker. Both images were built from the same Runtime source. The target was a
+test wrapper selected for this development fixture. [Live validation
+record](validation/mpr-206-live-results.json)
 
 See the [local validation record](validation/mpr-206-local-results.json) for
 preflight decisions and before/after reconciliation snapshots from both profiles.
