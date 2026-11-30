@@ -95,7 +95,7 @@ func TestBuildInventory_CandidateImagesComeFromTheCandidateManifest(t *testing.T
 		assert.Equal(t, Profiles, got.Profiles, component)
 		assert.Contains(t, got.Origin, "candidate-manifest:components.", component)
 	}
-	assert.Equal(t, "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64", c["slim"].Source)
+	assert.Equal(t, fullInput(t).Candidate.Spec.Components["slim"].Image, c["slim"].Source)
 
 	// AITK is a Splunk app, not a container image: it is not in the inventory.
 	for _, i := range inv.Images {

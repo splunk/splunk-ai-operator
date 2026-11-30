@@ -184,7 +184,12 @@ func TestMatrixAndRefreshRejections(t *testing.T) {
 	_, err := Render(m, "cpuOnly", matrix)
 	require.ErrorContains(t, err, "spec.contractVersion")
 	m, matrix = initial(t)
-	matrix.Spec.Pairs[0].Status = "blocked"
+	for i := range matrix.Spec.Pairs {
+		if matrix.Spec.Pairs[i].ID == m.Spec.CompatibilityPair {
+			matrix.Spec.Pairs[i].Status = "blocked"
+			break
+		}
+	}
 	_, err = Render(m, "cpuOnly", matrix)
 	require.ErrorContains(t, err, "spec.compatibilityPair")
 	m, matrix = initial(t)

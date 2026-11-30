@@ -181,6 +181,19 @@ func TestCompare_AccountsForEveryReferenceAnInstallWillUse(t *testing.T) {
 		assert.Empty(t, Compare(f.snap, ProfileCPUOnly, []InstallRef{{"common", mirrorRepoOnlyDigest}}))
 	})
 
+	t.Run("an existing mirror repository is accounted for by its recorded reference", func(t *testing.T) {
+		snapshot := *f.snap
+		snapshot.Spec.Entries = append([]Entry(nil), f.snap.Spec.Entries...)
+		for i := range snapshot.Spec.Entries {
+			entry := &snapshot.Spec.Entries[i]
+			if entry.Component == "common" {
+				entry.MirrorRef = snapshot.Spec.Mirror + "/existing-repository@" + entry.Digest
+				assert.Empty(t, Compare(&snapshot, ProfileCPUOnly, []InstallRef{{"common", entry.MirrorRef}}))
+				break
+			}
+		}
+	})
+
 	// The install must not depend on an external registry: a reference to the registry the
 	// image was copied from is a finding, whether it uses the candidate tag or the digest.
 	t.Run("a reference to the source registry is not accepted", func(t *testing.T) {

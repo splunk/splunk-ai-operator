@@ -212,12 +212,16 @@ const (
 
 func matchEntry(e Entry, mirror string, ref ParsedRef) matchKind {
 	src, err := ParseRef(e.Source)
-	if err != nil {
+	if err != nil || !strings.HasPrefix(e.MirrorRef, strings.TrimSuffix(mirror, "/")+"/") {
+		return matchNone
+	}
+	target, err := ParseRef(e.MirrorRef)
+	if err != nil || target.Digest != e.Digest {
 		return matchNone
 	}
 	refRepo := ref.Registry + "/" + ref.Repository
 	switch {
-	case refRepo == MirrorRepository(mirror, src):
+	case refRepo == target.Registry+"/"+target.Repository:
 		if ref.Digest != "" && ref.Digest == e.Digest {
 			return matchExact
 		}

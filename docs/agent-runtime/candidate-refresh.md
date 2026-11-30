@@ -40,7 +40,7 @@ go run ./cmd/candidate-contract \
   --profile cpuOnly > /tmp/mpr188-refreshed.yaml
 ```
 
-The checked-in revision 6 fixture is synthetic: it changes SLIM's tag, preserves revision 5's image reference/history, and exercises the same path as a later externally supplied build. It is not an image to deploy. Repeat with `--profile fullfeature` for the other profile. For an actual refresh, use the real updated record with the preceding snapshot in `--previous`; no Go change is needed for an image-only fix. Changing a base or carrier may require a new pending matrix record/pair. An unlisted pair remains visible as `unlisted` under the matrix's documentation-only policy; a blocked or mismatched selected pair fails validation.
+The checked-in revision 7 fixture is synthetic: it changes SLIM's tag, preserves revision 6's image reference/history, and exercises the same path as a later externally supplied build. It is not an image to deploy. Repeat with `--profile fullfeature` for the other profile. For an actual refresh, use the real updated record with the preceding snapshot in `--previous`; no Go change is needed for an image-only fix. Changing a base or carrier may require a new pending matrix record/pair. An unlisted pair remains visible as `unlisted` under the matrix's documentation-only policy; a blocked or mismatched selected pair fails validation.
 
 Run the focused regression checks:
 

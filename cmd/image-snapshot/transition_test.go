@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
+	"github.com/splunk/splunk-ai-operator/internal/candidatecontract"
 	"github.com/splunk/splunk-ai-operator/internal/imagesnapshot"
 	"github.com/splunk/splunk-ai-operator/internal/runtimetransition"
 	"github.com/stretchr/testify/require"
@@ -44,16 +45,6 @@ func TestPreflightTransitionCommand(t *testing.T) {
 				require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
 				return path
 			}
-			baseYAML, err := os.ReadFile("../../config/agent-runtime/candidate-manifest.yaml")
-			require.NoError(t, err)
-			targetYAML := strings.NewReplacer(
-				"name: mpr-188-initial", "name: test-target",
-				"compatibilityPair: mpr188-initial", "compatibilityPair: test-target",
-				"runtimeVersion: v2.0.0", "runtimeVersion: v2.1.0",
-				"agent-runtime:202609221052-eae3b33005a5", "agent-runtime:test-target",
-			).Replace(string(baseYAML))
-			baseline := write("baseline.yaml", string(baseYAML))
-			target := write("target.yaml", targetYAML)
 
 			reg := &transitionRegistry{images: map[string]string{}}
 			pin := func(repo, char string) string {
@@ -67,6 +58,28 @@ func TestPreflightTransitionCommand(t *testing.T) {
 			carrier := pin("carrier", "c")
 			schema := pin("schema", "d")
 			slim := pin("slim", "e")
+			var candidate candidatecontract.Manifest
+			require.NoError(t, candidatecontract.Read("../../config/agent-runtime/candidate-manifest.yaml", &candidate))
+			candidate.Spec.CompatibilityPair = "test-baseline"
+			for component, ref := range map[string]string{
+				"runtimeBase": baseImage, "launchpadCarrier": carrier, "schemaSetup": schema, "slim": slim,
+			} {
+				entry := candidate.Spec.Components[component]
+				entry.Image = ref
+				candidate.Spec.Components[component] = entry
+			}
+			baseYAML, err := yaml.Marshal(&candidate)
+			require.NoError(t, err)
+			baseline := write("baseline.yaml", string(baseYAML))
+			candidate.Metadata.Name = "test-target"
+			candidate.Spec.CompatibilityPair = "test-target"
+			candidate.Spec.RuntimeVersion = "v2.1.0"
+			entry := candidate.Spec.Components["runtimeBase"]
+			entry.Image = targetImage
+			candidate.Spec.Components["runtimeBase"] = entry
+			targetYAML, err := yaml.Marshal(&candidate)
+			require.NoError(t, err)
+			target := write("target.yaml", string(targetYAML))
 			operatorYAML := fmt.Sprintf(`apiVersion: apps/v1
 kind: Deployment
 metadata: {name: operator, namespace: operator}
@@ -92,7 +105,7 @@ spec:
 					CandidateSHA256: imagesnapshot.Checksum(baseYAML), BaseDigest: reg.images[baseImage],
 				},
 				Target: runtimetransition.CandidateApproval{
-					CandidateSHA256: imagesnapshot.Checksum([]byte(targetYAML)), BaseDigest: reg.images[targetImage], LogLevel: "warning",
+					CandidateSHA256: imagesnapshot.Checksum(targetYAML), BaseDigest: reg.images[targetImage], LogLevel: "warning",
 				},
 				CarrierDigest: reg.images[carrier], SchemaDigest: reg.images[schema], SLIMDigest: reg.images[slim],
 			}

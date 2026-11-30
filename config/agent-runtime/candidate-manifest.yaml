@@ -3,11 +3,11 @@ manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 5
-  updated: "2026-11-18"
+  revision: 6
+  updated: "2026-11-30"
   runtimeVersion: v2.0.0
   contractVersion: v1
-  compatibilityPair: mpr188-initial
+  compatibilityPair: mpr183-cpu-ohio
   qualification: pending
   # Story-owner review excludes these metadata checks from MPR-188.
   skippedChecks:
@@ -18,32 +18,32 @@ spec:
   components:
     runtimeBase:
       role: Agent Runtime base image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime:202609221052-eae3b33005a5
-      digest: sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219
-      evidence: historical deployment handoff; not a current registry verification
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+      digest: sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+      evidence: MPR-183 supplied build and verified Ohio mirror pull
     launchpadCarrier:
       role: Agent Launchpad carrier and MLTK provider image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk:202609221517-f4466f2ccd
-      digest: sha256:d73301133cf67ce561bd04b52a5f7947134cad955c18bba1ab2ea0537c0319f5
-      evidence: historical deployment handoff; not a current registry verification
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:4fa619819ffff6efd8524b6f12c3857f4bce93ef183baf3ea6a9bb3c266ba021
+      digest: sha256:4fa619819ffff6efd8524b6f12c3857f4bce93ef183baf3ea6a9bb3c266ba021
+      evidence: MPR-183 supplied build and verified Ohio mirror pull
       provider: mltk
       agentModule: agentcore_operations.loader:MLTKAgentLoader
     schemaSetup:
       role: Agent Runtime schema setup image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e
-      historicalTag: 202609171357-39c5803f686e
-      digest: sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987
-      evidence: full image reference supplied by story owner; digest retained from historical deployment handoff
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
+      digest: sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
+      evidence: MPR-183 supplied build and verified Ohio mirror pull
       source:
         repository: https://cd.splunkdev.com/ai/ai-agent-runtime
-        commit: 5a91e68028ebfa9503963a983c967104fb6a8e92
+        commit: 999ce8fd13c3e53d4d946827254d1b35783c90e3
         dockerfile: cicd/docker/schema-setup/Dockerfile
         schema: agent-runtime/db/schema.sql
-        evidence: source commit supplied by story owner; Dockerfile and SQL inspected at that commit
+        evidence: source commit from the published schema setup build tag
     slim:
       role: SLIM API image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64
-      evidence: candidate reference and AI_TIER_AGENT_RUNTIME_URL support confirmed by story owner
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c
+      digest: sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c
+      evidence: MPR-183 supplied build and verified Ohio mirror pull
       requiredEnvironment:
         - name: PLATFORM_URL
           value: platform-url-origin
@@ -153,3 +153,16 @@ spec:
         scope: local contract and operator rendering
         result: passed
         report: docs/agent-runtime/mpr-188-validation.md
+    - revision: 6
+      date: "2026-11-30"
+      change: Pin the four supplied builds by digest for the CPU-only MPR-183 handoff and retain the existing service contract.
+      source: MPR-183 supplied builds and GitLab Ohio mirror pull job 298144317
+      previousImages:
+        runtimeBase: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime:202609221052-eae3b33005a5
+        launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk:202609221517-f4466f2ccd
+        schemaSetup: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e
+        slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64
+      validation:
+        scope: cpuOnly local contract and operator rendering
+        result: passed
+        mirrorPullEvidence: GitLab job 298144317

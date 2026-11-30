@@ -40,6 +40,12 @@ spec:
       contractVersion: v1
       status: pending
 
+    - id: mpr183-runtime-cpu
+      version: v2.0.0
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+      contractVersion: v1
+      status: pending
+
   # Populate with one record for each product-owned carrier image. A carrier
   # record is not certified by itself; certification belongs to a base/carrier
   # pair below.
@@ -47,6 +53,12 @@ spec:
     - id: mpr188-mltk-initial
       provider: mltk
       image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk:202609221517-f4466f2ccd
+      loader: agentcore_operations.loader:MLTKAgentLoader
+      status: pending
+
+    - id: mpr183-mltk-cpu
+      provider: mltk
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:4fa619819ffff6efd8524b6f12c3857f4bce93ef183baf3ea6a9bb3c266ba021
       loader: agentcore_operations.loader:MLTKAgentLoader
       status: pending
 
@@ -74,3 +86,8 @@ spec:
         candidateManifestRevision: 5
         reportRef: docs/agent-runtime/mpr-188-validation.md
         productQualification: not run
+    - id: mpr183-cpu-ohio
+      baseRef: mpr183-runtime-cpu
+      carrierRef: mpr183-mltk-cpu
+      contractVersion: v1
+      status: pending
