@@ -3136,7 +3136,7 @@ ensure_splunk_namespace_secret() {
   [[ "${hex}" =~ ^[0-9A-F]{32}$ ]] || rc=1
   printf '%s-%s-%s-%s-%s' "${hex:0:8}" "${hex:8:4}" "${hex:12:4}" "${hex:16:4}" "${hex:20:12}" > "${work_dir}/hec_token"
   if (( rc == 0 )); then
-    # oc create (not apply): the later hec_token "oc apply" must not drop these keys.
+    # Use oc create so a Secret created concurrently by the operator is preserved.
     out=$(oc create secret generic "${secret_name}" -n "${AI_NS}" \
       --from-file=hec_token="${work_dir}/hec_token" \
       --from-file=password="${work_dir}/password" \
@@ -3319,6 +3319,14 @@ ${trusted_issuers_yaml:-}
 YAML
 }
 
+# Write only the HEC field. Applying a partial Secret manifest can prune keys
+# owned by a customer's previous client-side apply of that Secret.
+update_splunk_namespace_hec_token() {
+  local secret_name="$1" hec_token_base64="$2"
+  printf '%s' "${hec_token_base64}" | jq -Rs '{data: {hec_token: .}}' \
+    | oc -n "${AI_NS}" patch secret "${secret_name}" --type=merge --patch-file=/dev/stdin >/dev/null
+}
+
 # ====== INSTALL AI PLATFORM CR ======
 install_ai_platform_cr() {
   log "Installing AIPlatform CR: ${AI_PLATFORM_NAME}..."
@@ -3403,10 +3411,9 @@ install_ai_platform_cr() {
       hec_token=$(oc get secret "${standalone_secret}" -n "${AI_NS}" \
         -o jsonpath='{.data.hec_token}' 2>/dev/null || echo "")
       if [[ -n "${hec_token}" ]]; then
-        oc -n "${AI_NS}" create secret generic "${splunk_ns_secret}" \
-          --from-literal=hec_token="$(echo "${hec_token}" | base64 -d)" \
-          --dry-run=client -o yaml | oc apply -f -
-        log "  ✓ ${splunk_ns_secret} created"
+        update_splunk_namespace_hec_token "${splunk_ns_secret}" "${hec_token}" \
+          || err "Could not update the HEC token in Secret ${AI_NS}/${splunk_ns_secret}. Verify the Secret exists and is writable."
+        log "  ✓ Updated the HEC token in ${splunk_ns_secret}"
         break
       fi
     fi
@@ -3415,7 +3422,7 @@ install_ai_platform_cr() {
     log "  Waiting for Splunk secret... (${retries}/60)"
   done
   if (( retries >= 60 )); then
-    err "Splunk source secret ${standalone_secret} did not contain hec_token after 10 minutes; the derived ${splunk_ns_secret} Secret cannot be created automatically later."
+    err "Splunk source secret ${standalone_secret} did not contain hec_token after 10 minutes; the HEC token could not be synchronized to Secret ${AI_NS}/${splunk_ns_secret}."
   fi
 
   # Optional additional JWT issuers. The in-cluster issuer remains first via

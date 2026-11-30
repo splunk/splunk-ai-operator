@@ -504,8 +504,8 @@ assert_eq "AWS model checks use object-store region" "0" \
   "$(grep -F -e 'S3_REGION="${REGION' -e '--region "${REGION' "${SCRIPT}" | wc -l | tr -d '[:space:]')"
 assert_eq "normal install gates completion on platform readiness" "1" \
   "$(awk '/^main_install\(\)/,/^}/' "${SCRIPT}" | grep -c 'verify_all_pods_healthy' | tr -d '[:space:]')"
-assert_eq "missing derived Splunk HEC secret is fatal" "1" \
-  "$(awk '/^install_ai_platform_cr\(\)/,/^}/' "${SCRIPT}" | grep -c 'derived.*Secret cannot be created' | tr -d '[:space:]')"
+assert_eq "missing source HEC token is fatal" "1" \
+  "$(awk '/^install_ai_platform_cr\(\)/,/^}/' "${SCRIPT}" | grep -c 'HEC token could not be synchronized' | tr -d '[:space:]')"
 assert_eq "NFD and GPU reruns validate their exact OLM subscriptions" "2" \
   "$(grep -c '^[[:space:]]*wait_for_subscription_csv .*\(nfd\|gpu-operator-certified\)' "${SCRIPT}" | tr -d '[:space:]')"
 assert_eq "node-storage preflight derives one scale-aware shared AI-tier threshold" "1" \
@@ -1602,6 +1602,25 @@ else
 fi
 assert_eq "Splunk secrets are created before the Standalone is applied" "true" \
   "$(awk '/^install_splunk_standalone\(\)/,/^}/' "${SCRIPT}" | awk '/ensure_splunk_namespace_secret/{e=NR} /kind: Standalone/{s=NR} END{print (e && s && e < s) ? "true" : "false"}')"
+
+
+eval "$(extract_function update_splunk_namespace_hec_token)"
+_run_ns_hec_update() (
+  local mode="$1"
+  AI_NS="ai-platform"
+  oc() {
+    [[ "$*" == "-n ai-platform patch secret splunk-ai-platform-secret --type=merge --patch-file=/dev/stdin" ]] || return 99
+    if [[ "${mode}" == "denied" ]]; then
+      cat >/dev/null
+      return 23
+    fi
+    jq -c . >&2
+  }
+  update_splunk_namespace_hec_token "splunk-ai-platform-secret" "dGVzdC1oZWM="
+)
+assert_eq "HEC updates merge only the already-encoded token into the existing Secret" \
+  '{"data":{"hec_token":"dGVzdC1oZWM="}}' "$(_run_ns_hec_update writable 2>&1)"
+assert_rc "HEC updates propagate Secret write failures" 23 _run_ns_hec_update denied
 
 echo
 echo "Results: ${PASS} passed, ${FAIL} failed"
