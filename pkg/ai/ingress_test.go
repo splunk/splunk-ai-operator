@@ -2,6 +2,7 @@ package ai_platform
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -200,13 +202,108 @@ func TestReconcileIngress_MultipleHosts(t *testing.T) {
 	err = fc.Get(ctx, types.NamespacedName{Name: platformName, Namespace: ns}, ingress)
 	assert.NoError(t, err)
 
-	assert.Len(t, ingress.Spec.Rules, 2)
+	// The dashboard host has only the rejected /dashboard path, so it gets
+	// no rule (SEC-CSP-LOGTRUST, CCF-18235).
+	require.Len(t, ingress.Spec.Rules, 1)
 	assert.Equal(t, "ai-api.example.com", ingress.Spec.Rules[0].Host)
-	assert.Equal(t, "ai-dashboard.example.com", ingress.Spec.Rules[1].Host)
+	apiBackend := ingress.Spec.Rules[0].HTTP.Paths[0].Backend.Service
+	assert.Equal(t, instance.Status.RayServiceName, apiBackend.Name)
+	assert.Equal(t, int32(8000), apiBackend.Port.Number)
 
-	dashboardBackend := ingress.Spec.Rules[1].HTTP.Paths[0].Backend.Service
-	assert.Equal(t, instance.Status.RayServiceName, dashboardBackend.Name)
-	assert.Equal(t, int32(8265), dashboardBackend.Port.Number)
+	rejected := drainRejectedPathEvents(recorder)
+	require.Len(t, rejected, 1, "expected an IngressPathRejected event for /dashboard")
+	assert.Contains(t, rejected[0], "/dashboard")
+}
+
+func drainRejectedPathEvents(recorder *record.FakeRecorder) []string {
+	var out []string
+	for {
+		select {
+		case ev := <-recorder.Events:
+			if strings.Contains(ev, "IngressPathRejected") {
+				out = append(out, ev)
+			}
+		default:
+			return out
+		}
+	}
+}
+
+func TestReconcileIngress_RejectsTrustedAccessPaths(t *testing.T) {
+	ctx := context.Background()
+	instance := &aiApi.AIPlatform{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-platform", Namespace: "test-ns", UID: types.UID("test-uid")},
+		Spec: aiApi.AIPlatformSpec{
+			Ingress: &aiApi.IngressSpec{
+				Enabled: true,
+				Hosts: []aiApi.IngressHost{{
+					Host: "ai.example.com",
+					Paths: []aiApi.IngressPath{
+						{Path: "/", PathType: "Prefix"},
+						{Path: "/dashboard/*", PathType: "Prefix"},
+						{Path: "/weaviate", PathType: "Prefix"},
+					},
+				}},
+			},
+		},
+		Status: aiApi.AIPlatformStatus{RayServiceName: "test-ray-service", VectorDbServiceName: "test-weaviate"},
+	}
+	s := setupSchemeForTestsWithIngress()
+	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(instance).Build()
+	recorder := record.NewFakeRecorder(10)
+	r := &AIPlatformReconciler{Client: fc, Scheme: s, Recorder: recorder}
+
+	require.NoError(t, r.ReconcileIngress(ctx, instance))
+
+	ingress := &networkingv1.Ingress{}
+	require.NoError(t, fc.Get(ctx, types.NamespacedName{Name: "test-platform", Namespace: "test-ns"}, ingress))
+	require.Len(t, ingress.Spec.Rules, 1)
+	paths := ingress.Spec.Rules[0].HTTP.Paths
+	require.Len(t, paths, 1, "only the Ray Serve path may remain")
+	assert.Equal(t, "/", paths[0].Path)
+	assert.Equal(t, int32(8000), paths[0].Backend.Service.Port.Number)
+	for _, p := range paths {
+		assert.NotEqual(t, "test-weaviate", p.Backend.Service.Name)
+		assert.NotEqual(t, int32(8265), p.Backend.Service.Port.Number)
+	}
+	assert.Len(t, drainRejectedPathEvents(recorder), 2, "one warning event per rejected path")
+}
+
+func TestReconcileIngress_OnlyRejectedPathsDeletesIngress(t *testing.T) {
+	ctx := context.Background()
+	instance := &aiApi.AIPlatform{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-platform", Namespace: "test-ns", UID: types.UID("test-uid")},
+		Spec: aiApi.AIPlatformSpec{
+			Ingress: &aiApi.IngressSpec{
+				Enabled: true,
+				Hosts: []aiApi.IngressHost{{
+					Host:  "dashboard.example.com",
+					Paths: []aiApi.IngressPath{{Path: "/dashboard", PathType: "Prefix"}},
+				}},
+			},
+		},
+		Status: aiApi.AIPlatformStatus{RayServiceName: "test-ray-service"},
+	}
+	// An Ingress from an earlier release still routes /dashboard to 8265.
+	old := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{Name: "test-platform", Namespace: "test-ns"}}
+	s := setupSchemeForTestsWithIngress()
+	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(instance, old).Build()
+	r := &AIPlatformReconciler{Client: fc, Scheme: s, Recorder: record.NewFakeRecorder(10)}
+
+	require.NoError(t, r.ReconcileIngress(ctx, instance))
+
+	err := fc.Get(ctx, types.NamespacedName{Name: "test-platform", Namespace: "test-ns"}, &networkingv1.Ingress{})
+	assert.True(t, apierrors.IsNotFound(err), "an Ingress with only rejected paths must be removed")
+}
+
+func TestIsTrustedAccessIngressPath(t *testing.T) {
+	for path, want := range map[string]bool{
+		"/dashboard": true, "/dashboard/": true, "/dashboard/*": true,
+		"/weaviate": true, "/weaviate/*": true,
+		"/": false, "/v1": false, "/dashboards": false, "/api/dashboard": false,
+	} {
+		assert.Equal(t, want, isTrustedAccessIngressPath(path), path)
+	}
 }
 
 func TestReconcileIngress_CleanInstallDerivesNormalizedRayServiceName(t *testing.T) {

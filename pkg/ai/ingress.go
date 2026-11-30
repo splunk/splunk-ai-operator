@@ -80,17 +80,21 @@ func (r *AIPlatformReconciler) ReconcileIngress(ctx context.Context, p *aiApi.AI
 		for _, pathSpec := range hostSpec.Paths {
 			pathType := parsePathType(pathSpec.PathType)
 
-			// Determine which service to route to based on path
+			// The Ray dashboard / Jobs API and Weaviate give unauthenticated,
+			// unrestricted access (arbitrary code, all vector data), and they
+			// do not log who used them. Do not publish them through the
+			// Ingress; operators use `oc port-forward`, which the API server
+			// audit log records with the user (SEC-CSP-LOGTRUST, CCF-18235).
+			if isTrustedAccessIngressPath(pathSpec.Path) {
+				r.Recorder.Eventf(p, corev1.EventTypeWarning, "IngressPathRejected",
+					"Ingress path %q is not created: it exposes an unauthenticated trusted-access endpoint; "+
+						"use port-forward instead", pathSpec.Path)
+				continue
+			}
+
+			// All Ingress paths route to Ray Serve, the scoped inference API.
 			serviceName := rayServiceName
 			servicePort := int32(8000) // Ray Serve default port
-
-			// Support routing to different services
-			if pathSpec.Path == "/dashboard" || pathSpec.Path == "/dashboard/*" {
-				servicePort = 8265 // Ray Dashboard port
-			} else if pathSpec.Path == "/weaviate" || pathSpec.Path == "/weaviate/*" {
-				serviceName = p.Status.VectorDbServiceName
-				servicePort = 80 // Weaviate port
-			}
 
 			paths = append(paths, networkingv1.HTTPIngressPath{
 				Path:     pathSpec.Path,
@@ -106,6 +110,11 @@ func (r *AIPlatformReconciler) ReconcileIngress(ctx context.Context, p *aiApi.AI
 			})
 		}
 
+		if len(paths) == 0 && len(hostSpec.Paths) > 0 {
+			// Every path of this host was rejected; an HTTP rule needs at
+			// least one path.
+			continue
+		}
 		rules = append(rules, networkingv1.IngressRule{
 			Host: hostSpec.Host,
 			IngressRuleValue: networkingv1.IngressRuleValue{
@@ -114,6 +123,15 @@ func (r *AIPlatformReconciler) ReconcileIngress(ctx context.Context, p *aiApi.AI
 				},
 			},
 		})
+	}
+
+	if len(rules) == 0 && len(p.Spec.Ingress.Hosts) > 0 {
+		// Only rejected paths were configured: do not keep an Ingress
+		// without rules.
+		if err := r.Client.Delete(ctx, ingress); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("failed to delete Ingress: %w", err)
+		}
+		return nil
 	}
 
 	// Build TLS configuration
@@ -253,4 +271,15 @@ func parsePathType(pathType string) networkingv1.PathType {
 		// Default to Prefix if not specified
 		return networkingv1.PathTypePrefix
 	}
+}
+
+// isTrustedAccessIngressPath reports whether an Ingress path would route to
+// the Ray dashboard (8265) or to Weaviate. Earlier releases routed these
+// paths to those endpoints.
+func isTrustedAccessIngressPath(path string) bool {
+	switch strings.TrimSuffix(strings.TrimSuffix(path, "*"), "/") {
+	case "/dashboard", "/weaviate":
+		return true
+	}
+	return false
 }

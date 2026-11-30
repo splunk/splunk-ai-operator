@@ -48,15 +48,22 @@ After deployment:
 - ✅ Access from anywhere with your domain
 - ✅ Automatic HTTPS with cert-manager
 - ✅ Single IP for all services
-- ✅ Path-based routing (/, /dashboard, /weaviate)
+- ✅ Path-based routing to Ray Serve
 - ✅ Add authentication, rate limiting, CORS
 
 ## Overview
 
 The operator creates an Ingress resource that routes traffic to:
 - **/** → Ray Serve (port 8000) - Your AI inference API
-- **/dashboard** → Ray Dashboard (port 8265) - Monitoring UI
-- **/weaviate** → Weaviate (port 80) - Vector database
+
+The operator does not publish the Ray Dashboard (port 8265) or Weaviate through the Ingress.
+These endpoints give unauthenticated, unrestricted access (the Ray Jobs API runs arbitrary code,
+and Weaviate reads and writes all vector data), and they do not log who used them.
+If `spec.ingress` contains the path `/dashboard` or `/weaviate`, the operator skips that path and
+records an `IngressPathRejected` warning event. The operator also creates NetworkPolicies that admit
+only the KubeRay operator to the Ray Dashboard and only the SAIA pods to Weaviate.
+To open the Ray Dashboard, use `kubectl port-forward` (or `oc port-forward`). The Kubernetes API server
+audit log records each port-forward with the user name (PSB SEC-CSP-LOGTRUST).
 
 ## Basic Configuration
 
@@ -79,8 +86,6 @@ spec:
       - host: ai.example.com
         paths:
           - path: /
-            pathType: Prefix
-          - path: /dashboard
             pathType: Prefix
     tls:
       - hosts:
@@ -118,20 +123,8 @@ spec:
       nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
 
     hosts:
-      # Main inference endpoint
+      # Main inference endpoint (every host and path routes to Ray Serve)
       - host: inference.example.com
-        paths:
-          - path: /
-            pathType: Prefix
-
-      # Dashboard access
-      - host: dashboard.example.com
-        paths:
-          - path: /
-            pathType: Prefix
-
-      # Vector database access
-      - host: vectordb.example.com
         paths:
           - path: /
             pathType: Prefix
@@ -140,12 +133,6 @@ spec:
       - hosts:
           - inference.example.com
         secretName: inference-tls
-      - hosts:
-          - dashboard.example.com
-        secretName: dashboard-tls
-      - hosts:
-          - vectordb.example.com
-        secretName: vectordb-tls
 ```
 
 ## Path Routing
@@ -155,8 +142,8 @@ The operator automatically routes paths to the appropriate service based on the 
 | Path Pattern | Routes To | Port | Purpose |
 |--------------|-----------|------|---------|
 | `/` (default) | Ray Serve | 8000 | AI inference endpoints |
-| `/dashboard` | Ray Dashboard | 8265 | Monitoring UI |
-| `/weaviate` | Weaviate | 80 | Vector database API |
+| `/dashboard` | Not created (warning event) | - | Use port-forward |
+| `/weaviate` | Not created (warning event) | - | Not exposed |
 
 ### Custom Path Examples
 
@@ -171,13 +158,8 @@ spec:
           - path: /
             pathType: Prefix
 
-          # Ray Dashboard
-          - path: /dashboard
-            pathType: Prefix
-
-          # Weaviate vector DB
-          - path: /weaviate
-            pathType: Prefix
+          # /dashboard and /weaviate are not created (IngressPathRejected
+          # warning event). Use port-forward for the Ray Dashboard.
 ```
 
 ## IngressSpec Fields
@@ -227,7 +209,7 @@ ingress:
 
 #### IngressPath Fields
 
-- **`path`** (string) - URL path (e.g., `/`, `/dashboard`)
+- **`path`** (string) - URL path (e.g., `/`). The paths `/dashboard` and `/weaviate` are rejected.
 - **`pathType`** (string) - Type of path matching:
   - `Prefix` - Match path prefix (recommended)
   - `Exact` - Match exact path only
@@ -409,7 +391,7 @@ kubectl get events -n ai-platform --field-selector involvedObject.name=<platform
 3. **Configure rate limiting** - Protect your infrastructure from overload
 4. **Use request size limits** - Prevent memory exhaustion from large payloads
 5. **Monitor Ingress metrics** - Watch request rates, latencies, and errors
-6. **Use separate hostnames** - Don't expose dashboard publicly if not needed
+6. **Keep trusted-access endpoints private** - The operator never exposes the Ray Dashboard or Weaviate; use port-forward, which the API server audit log records
 
 ## Security Considerations
 
