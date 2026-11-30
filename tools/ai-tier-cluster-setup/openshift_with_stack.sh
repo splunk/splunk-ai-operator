@@ -2900,6 +2900,17 @@ data:
     ansible_pre_tasks:
       - file:///mnt/defaults/remove-stale-installer-tls.yml
       - file:///mnt/defaults/configure-jwt-signing.yml
+      - file:///mnt/defaults/configure-login-controls.yml
+  configure-login-controls.yml: |
+    ---
+    - name: Use generic Splunk login failure messages
+      ini_file:
+        path: /opt/splunk/etc/system/local/authentication.conf
+        section: splunk_auth
+        option: verboseLoginFailMsg
+        value: "false"
+        state: present
+        mode: '0600'
   configure-jwt-signing.yml: |
     ---
     - name: Configure the per-installation OAuth2 JWT signing key

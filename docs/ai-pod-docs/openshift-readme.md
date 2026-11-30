@@ -974,9 +974,14 @@ enablePasswordHistory = true
 passwordHistoryCount = 12
 ```
 
-- The installer does not write `[splunk_auth]`, so it doesn't replace a policy
-  you set. Policy settings are stored on the Splunk `etc` volume; check them
-  after upgrading Splunk.
+- The only `[splunk_auth]` setting the installer writes is
+  `verboseLoginFailMsg = false`, so that failed logins show a generic message.
+  A new installation applies it during provisioning; an existing installation
+  applies it the next time the Splunk container starts and runs provisioning.
+  Updating the `splunk-defaults` ConfigMap or restarting only the Splunk process
+  doesn't apply it. The installer preserves your other password-policy settings.
+  Policy settings are stored on the Splunk `etc` volume; check them after
+  upgrading Splunk.
 - On a new installation, the installer generates the `admin` password, the
   Splunk internal secrets (`pass4SymmKey`, `idxc_secret`, `shc_secret`), and the
   HEC token with a cryptographic random generator, and stores them in
@@ -996,10 +1001,15 @@ passwordHistoryCount = 12
 - The generated `admin` password contains only letters and digits. If your
   policy requires special characters and you enable `forceWeakPasswordChange`,
   first set a compliant `admin` password through the Secret.
-- Accounts with the `never_expire` capability are exempt from password
-  expiration. Keep that capability on the operator-managed `admin` account so
+- Accounts with the `never_expire` or `never_lockout` capability are exempt from
+  password expiration or account lockout, respectively. The `admin` role has
+  both by default, so this includes the `admin` account and any user assigned
+  that role. Keep both capabilities on the operator-managed `admin` account so
   the operator can continue to manage Splunk. Before enabling
   `forceWeakPasswordChange`, verify that the `admin` password meets the policy.
+- The installer doesn't expose Splunk Web or the management port 8089 outside
+  the cluster. If you expose either, put it behind a proxy that limits login
+  attempts per source address, because Splunk's lockout is counted per account.
 
 ### Install and configure Splunk AI Assistant
 
