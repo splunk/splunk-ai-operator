@@ -4,7 +4,7 @@ set -euo pipefail
 # Temp files rendered during a run (e.g. patched manifest copies) are tracked
 # here and removed on exit so we never mutate committed manifests.
 TMP_FILES=()
-cleanup_tmp() { [[ ${#TMP_FILES[@]} -gt 0 ]] && rm -f "${TMP_FILES[@]}" 2>/dev/null || true; }
+cleanup_tmp() { [[ ${#TMP_FILES[@]} -gt 0 ]] && rm -rf "${TMP_FILES[@]}" 2>/dev/null || true; }
 trap cleanup_tmp EXIT
 
 # =============================================================================
@@ -3110,12 +3110,55 @@ verify_splunk_jwt_signing() {
   log "  ✓ Fresh Splunk JWT verifies against the per-installation signing key"
 }
 
+# Splunk Operator 3.0.0 generates missing Splunk secrets with math/rand seeded by
+# start time. Pre-creating its namespace Secret with openssl values makes the
+# operator use those instead. An existing Secret (earlier install or
+# customer-provided) is never changed.
+ensure_splunk_namespace_secret() {
+  local secret_name="splunk-${AI_NS}-secret" existing work_dir key value hex out="" rc=0
+  existing=$(oc get secret "${secret_name}" -n "${AI_NS}" --ignore-not-found -o name) \
+    || err "Cannot read Secret ${AI_NS}/${secret_name}; check cluster access"
+  if [[ -n "${existing}" ]]; then
+    log "  ✓ Using existing Splunk secrets in ${secret_name}"
+    return 0
+  fi
+  work_dir=$(mktemp -d)
+  chmod 700 "${work_dir}"
+  TMP_FILES+=("${work_dir}")  # removed by cleanup_tmp even if the run is interrupted
+  # 32 characters from [A-Za-z0-9]: about 190 bits, same character set as the operator.
+  for key in password pass4SymmKey idxc_secret shc_secret; do
+    value=$(openssl rand -base64 96 2>/dev/null | tr -dc 'A-Za-z0-9') || rc=1
+    (( ${#value} >= 32 )) || rc=1
+    printf '%s' "${value:0:32}" > "${work_dir}/${key}"
+  done
+  # HEC token: 128 random bits in the operator's UUID-like upper-case hex format.
+  hex=$(openssl rand -hex 16 2>/dev/null | tr 'a-f' 'A-F') || rc=1
+  [[ "${hex}" =~ ^[0-9A-F]{32}$ ]] || rc=1
+  printf '%s-%s-%s-%s-%s' "${hex:0:8}" "${hex:8:4}" "${hex:12:4}" "${hex:16:4}" "${hex:20:12}" > "${work_dir}/hec_token"
+  if (( rc == 0 )); then
+    # Use oc create so a Secret created concurrently by the operator is preserved.
+    out=$(oc create secret generic "${secret_name}" -n "${AI_NS}" \
+      --from-file=hec_token="${work_dir}/hec_token" \
+      --from-file=password="${work_dir}/password" \
+      --from-file=pass4SymmKey="${work_dir}/pass4SymmKey" \
+      --from-file=idxc_secret="${work_dir}/idxc_secret" \
+      --from-file=shc_secret="${work_dir}/shc_secret" 2>&1) || rc=1
+    # The operator may have created it in the meantime; its values are then kept.
+    (( rc == 0 )) || [[ "${out}" != *AlreadyExists* ]] || { rc=0; out="exists"; }
+  fi
+  rm -rf "${work_dir}"
+  (( rc == 0 )) || err "Failed to create Splunk secrets in ${AI_NS}/${secret_name}"
+  [[ "${out}" == "exists" ]] && log "  ✓ Using existing Splunk secrets in ${secret_name}" \
+    || log "  ✓ Created Splunk secrets in ${secret_name} with a cryptographic RNG"
+}
+
 # ====== INSTALL SPLUNK STANDALONE ======
 install_splunk_standalone() {
   log "Installing Splunk Standalone: ${AI_STANDALONE_NAME} in ${AI_NS}..."
 
   ensure_namespace "${AI_NS}"
   wait_for_crd standalones.enterprise.splunk.com 600
+  ensure_splunk_namespace_secret
   ensure_splunk_jwt_signing_secret
 
   # Wait for object store endpoint to be reachable before creating credentials secret
@@ -3276,6 +3319,14 @@ ${trusted_issuers_yaml:-}
 YAML
 }
 
+# Write only the HEC field. Applying a partial Secret manifest can prune keys
+# owned by a customer's previous client-side apply of that Secret.
+update_splunk_namespace_hec_token() {
+  local secret_name="$1" hec_token_base64="$2"
+  printf '%s' "${hec_token_base64}" | jq -Rs '{data: {hec_token: .}}' \
+    | oc -n "${AI_NS}" patch secret "${secret_name}" --type=merge --patch-file=/dev/stdin >/dev/null
+}
+
 # ====== INSTALL AI PLATFORM CR ======
 install_ai_platform_cr() {
   log "Installing AIPlatform CR: ${AI_PLATFORM_NAME}..."
@@ -3360,10 +3411,9 @@ install_ai_platform_cr() {
       hec_token=$(oc get secret "${standalone_secret}" -n "${AI_NS}" \
         -o jsonpath='{.data.hec_token}' 2>/dev/null || echo "")
       if [[ -n "${hec_token}" ]]; then
-        oc -n "${AI_NS}" create secret generic "${splunk_ns_secret}" \
-          --from-literal=hec_token="$(echo "${hec_token}" | base64 -d)" \
-          --dry-run=client -o yaml | oc apply -f -
-        log "  ✓ ${splunk_ns_secret} created"
+        update_splunk_namespace_hec_token "${splunk_ns_secret}" "${hec_token}" \
+          || err "Could not update the HEC token in Secret ${AI_NS}/${splunk_ns_secret}. Verify the Secret exists and is writable."
+        log "  ✓ Updated the HEC token in ${splunk_ns_secret}"
         break
       fi
     fi
@@ -3372,7 +3422,7 @@ install_ai_platform_cr() {
     log "  Waiting for Splunk secret... (${retries}/60)"
   done
   if (( retries >= 60 )); then
-    err "Splunk source secret ${standalone_secret} did not contain hec_token after 10 minutes; the derived ${splunk_ns_secret} Secret cannot be created automatically later."
+    err "Splunk source secret ${standalone_secret} did not contain hec_token after 10 minutes; the HEC token could not be synchronized to Secret ${AI_NS}/${splunk_ns_secret}."
   fi
 
   # Optional additional JWT issuers. The in-cluster issuer remains first via
