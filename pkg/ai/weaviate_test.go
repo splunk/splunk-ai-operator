@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	aiApi "github.com/splunk/splunk-ai-operator/api/v1"
+	"github.com/splunk/splunk-ai-operator/pkg/ai/podsecurity"
 	"github.com/stretchr/testify/assert"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -149,6 +150,8 @@ func TestReconcileWeaviateDatabase(t *testing.T) {
 		err = fc.Get(ctx, types.NamespacedName{Name: platformName + "-weaviate", Namespace: ns}, sts)
 		assert.NoError(t, err)
 		assert.Equal(t, "weaviate:test", sts.Spec.Template.Spec.Containers[0].Image)
+		// PSB SEC-RUN-ASLR (FR3): RuntimeDefault seccomp blocks "setarch -R".
+		assert.Equal(t, podsecurity.RuntimeDefaultSeccomp(), sts.Spec.Template.Spec.SecurityContext)
 
 		// Verify container exposes both http (8080) and grpc (50051) ports
 		containerPorts := sts.Spec.Template.Spec.Containers[0].Ports
@@ -177,6 +180,50 @@ func TestReconcileWeaviateDatabase(t *testing.T) {
 		}
 		assert.Equal(t, int32(80), svcPorts["http"])
 		assert.Equal(t, int32(50051), svcPorts["grpc"])
+	})
+
+	t.Run("keeps the other pod security settings of an existing StatefulSet", func(t *testing.T) {
+		os.Setenv("RELATED_IMAGE_WEAVIATE", "weaviate:test")
+		defer os.Unsetenv("RELATED_IMAGE_WEAVIATE")
+		fc := fake.NewClientBuilder().WithScheme(s).Build()
+		r := &AIPlatformReconciler{Client: fc, Scheme: s, Recorder: record.NewFakeRecorder(10)}
+		if !assert.NoError(t, r.ReconcileWeaviateDatabase(ctx, instance)) {
+			return
+		}
+
+		// An administrator sets pod security fields that the operator does not manage.
+		key := types.NamespacedName{Name: platformName + "-weaviate", Namespace: ns}
+		sts := &appsv1.StatefulSet{}
+		if !assert.NoError(t, fc.Get(ctx, key, sts)) {
+			return
+		}
+		fsGroup, runAsUser := int64(2000), int64(1001)
+		seLinux := &corev1.SELinuxOptions{Level: "s0:c26,c5"}
+		sts.Spec.Template.Spec.SecurityContext = &corev1.PodSecurityContext{
+			FSGroup:        &fsGroup,
+			RunAsUser:      &runAsUser,
+			SELinuxOptions: seLinux,
+			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined},
+		}
+		if !assert.NoError(t, fc.Update(ctx, sts)) {
+			return
+		}
+
+		if !assert.NoError(t, r.ReconcileWeaviateDatabase(ctx, instance)) {
+			return
+		}
+		if !assert.NoError(t, fc.Get(ctx, key, sts)) {
+			return
+		}
+		sc := sts.Spec.Template.Spec.SecurityContext
+		if !assert.NotNil(t, sc) {
+			return
+		}
+		// PSB SEC-RUN-ASLR (FR3): the operator sets only the seccomp profile.
+		assert.Equal(t, podsecurity.RuntimeDefaultSeccomp().SeccompProfile, sc.SeccompProfile)
+		assert.Equal(t, &fsGroup, sc.FSGroup)
+		assert.Equal(t, &runAsUser, sc.RunAsUser)
+		assert.Equal(t, seLinux, sc.SELinuxOptions)
 	})
 }
 
