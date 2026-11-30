@@ -131,8 +131,14 @@ func (r *AIPlatformReconciler) ReconcileWeaviateDatabase(ctx context.Context, in
 		sts.Spec.Template.Spec.NodeSelector = instance.Spec.CPUSchedulingSpec.NodeSelector
 		// Propagate imagePullSecrets from AIPlatform spec
 		sts.Spec.Template.Spec.ImagePullSecrets = instance.Spec.Images.ImagePullSecrets
-		// PSB SEC-RUN-ASLR: no process in the pod can turn ASLR off.
-		sts.Spec.Template.Spec.SecurityContext = podsecurity.RuntimeDefaultSeccomp()
+		// PSB SEC-RUN-ASLR: no process in the pod can turn ASLR off. Set only the
+		// seccomp profile: the operator does not manage the other pod security
+		// fields of Weaviate, so values that an administrator set (for example
+		// fsGroup for an existing PVC) stay.
+		if sts.Spec.Template.Spec.SecurityContext == nil {
+			sts.Spec.Template.Spec.SecurityContext = &corev1.PodSecurityContext{}
+		}
+		sts.Spec.Template.Spec.SecurityContext.SeccompProfile = podsecurity.RuntimeDefaultSeccomp().SeccompProfile
 
 		// Determine PVC configuration
 		volumeMounts := []corev1.VolumeMount{}

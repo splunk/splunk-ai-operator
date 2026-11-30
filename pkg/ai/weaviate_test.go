@@ -181,6 +181,50 @@ func TestReconcileWeaviateDatabase(t *testing.T) {
 		assert.Equal(t, int32(80), svcPorts["http"])
 		assert.Equal(t, int32(50051), svcPorts["grpc"])
 	})
+
+	t.Run("keeps the other pod security settings of an existing StatefulSet", func(t *testing.T) {
+		os.Setenv("RELATED_IMAGE_WEAVIATE", "weaviate:test")
+		defer os.Unsetenv("RELATED_IMAGE_WEAVIATE")
+		fc := fake.NewClientBuilder().WithScheme(s).Build()
+		r := &AIPlatformReconciler{Client: fc, Scheme: s, Recorder: record.NewFakeRecorder(10)}
+		if !assert.NoError(t, r.ReconcileWeaviateDatabase(ctx, instance)) {
+			return
+		}
+
+		// An administrator sets pod security fields that the operator does not manage.
+		key := types.NamespacedName{Name: platformName + "-weaviate", Namespace: ns}
+		sts := &appsv1.StatefulSet{}
+		if !assert.NoError(t, fc.Get(ctx, key, sts)) {
+			return
+		}
+		fsGroup, runAsUser := int64(2000), int64(1001)
+		seLinux := &corev1.SELinuxOptions{Level: "s0:c26,c5"}
+		sts.Spec.Template.Spec.SecurityContext = &corev1.PodSecurityContext{
+			FSGroup:        &fsGroup,
+			RunAsUser:      &runAsUser,
+			SELinuxOptions: seLinux,
+			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeUnconfined},
+		}
+		if !assert.NoError(t, fc.Update(ctx, sts)) {
+			return
+		}
+
+		if !assert.NoError(t, r.ReconcileWeaviateDatabase(ctx, instance)) {
+			return
+		}
+		if !assert.NoError(t, fc.Get(ctx, key, sts)) {
+			return
+		}
+		sc := sts.Spec.Template.Spec.SecurityContext
+		if !assert.NotNil(t, sc) {
+			return
+		}
+		// PSB SEC-RUN-ASLR (FR3): the operator sets only the seccomp profile.
+		assert.Equal(t, podsecurity.RuntimeDefaultSeccomp().SeccompProfile, sc.SeccompProfile)
+		assert.Equal(t, &fsGroup, sc.FSGroup)
+		assert.Equal(t, &runAsUser, sc.RunAsUser)
+		assert.Equal(t, seLinux, sc.SELinuxOptions)
+	})
 }
 
 func int32Ptr(v int32) *int32 { return &v }
