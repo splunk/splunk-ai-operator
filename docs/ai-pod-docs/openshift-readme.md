@@ -996,11 +996,10 @@ passwordHistoryCount = 12
 - The generated `admin` password contains only letters and digits. If your
   policy requires special characters and you enable `forceWeakPasswordChange`,
   first set a compliant `admin` password through the Secret.
-- `expireUserAccounts`, `expirePasswordDays`, and `forceWeakPasswordChange` also
-  apply to the `admin` account. An expired password or a forced change on
-  `admin` can interrupt the operator's management of Splunk unless the password
-  is rotated through the Secret first, so test these settings before enabling
-  them.
+- Accounts with the `never_expire` capability are exempt from password
+  expiration. Keep that capability on the operator-managed `admin` account so
+  the operator can continue to manage Splunk. Before enabling
+  `forceWeakPasswordChange`, verify that the `admin` password meets the policy.
 
 ### Install and configure Splunk AI Assistant
 
