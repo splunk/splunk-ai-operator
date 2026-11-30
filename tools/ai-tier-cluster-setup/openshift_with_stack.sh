@@ -374,7 +374,9 @@ ${yq_err}"
   # OpenShift-specific
   # Whether to grant the operator service account privileged SCC.
   # Required for Ray worker pods that request nvidia.com/gpu resources.
-  GRANT_PRIVILEGED_SCC=$(yq eval '.openshift.grantPrivilegedSCC // "true"' "${CONFIG_FILE}" 2>/dev/null || echo "true")
+  # Default only an omitted key: yq's "//" also replaces a YAML boolean false.
+  GRANT_PRIVILEGED_SCC=$(yq eval '.openshift.grantPrivilegedSCC' "${CONFIG_FILE}" 2>/dev/null || echo "true")
+  [[ -z "${GRANT_PRIVILEGED_SCC}" || "${GRANT_PRIVILEGED_SCC}" == "null" ]] && GRANT_PRIVILEGED_SCC="true"
 
   NODE_LABEL_STRATEGY=$(yq eval '.openshift.nodeLabelStrategy // "auto"' "${CONFIG_FILE}" 2>/dev/null || echo "auto")
   local configured_openshift_minor
@@ -1690,7 +1692,12 @@ component_is_owned() {
 
 ensure_owned_scc_group() {
   local scc="$1" group="$2" component="$3"
-  if oc get scc "${scc}" -o json 2>/dev/null | jq -e --arg group "${group}" 'any((.groups // [])[]; . == $group)' >/dev/null; then
+  # A grant is in the SCC .groups field or in a ClusterRoleBinding to the
+  # system:openshift:scc:<scc> role (oc adm policy add-scc-to-group uses RBAC).
+  # Record ownership only for a grant that this installer adds.
+  if oc get scc "${scc}" -o json 2>/dev/null | jq -e --arg group "${group}" 'any((.groups // [])[]; . == $group)' >/dev/null \
+    || oc get clusterrolebinding -o json 2>/dev/null | jq -e --arg role "system:openshift:scc:${scc}" --arg group "${group}" \
+      'any(.items[]; .roleRef.kind == "ClusterRole" and .roleRef.name == $role and any((.subjects // [])[]; .kind == "Group" and .name == $group))' >/dev/null; then
     return 0
   fi
   oc adm policy add-scc-to-group "${scc}" "${group}" \
@@ -1805,12 +1812,21 @@ restore_installer_node_labels() {
 # This SCC is a copy of anyuid that also allows runtime/default. It keeps the
 # anyuid priority and its name sorts after "anyuid", so OpenShift still admits
 # pods without a seccomp profile through anyuid.
-readonly RAY_SECCOMP_SCC="splunk-ai-anyuid-seccomp"
+#
+# Each AI namespace gets its own SCC, and the SCC itself grants it to the
+# service accounts of that namespace. Thus an installation never uses or
+# deletes the SCC of another installation, and clean-all deletes only the SCC
+# that this installation created.
+readonly RAY_SECCOMP_SCC_PREFIX="splunk-ai-anyuid-seccomp"
+
+ray_seccomp_scc_name() {
+  printf '%s-%s\n' "${RAY_SECCOMP_SCC_PREFIX}" "${AI_NS}"
+}
 
 ray_seccomp_scc_manifest() {
   local group="$1"
   oc get scc anyuid -o json \
-    | jq --arg name "${RAY_SECCOMP_SCC}" --arg group "${group}" '
+    | jq --arg name "$(ray_seccomp_scc_name)" --arg group "${group}" '
         del(.metadata) | .metadata = {
           name: $name,
           annotations: {"kubernetes.io/description": "anyuid plus the runtime/default seccomp profile, for Splunk AI Ray pods (PSB SEC-RUN-ASLR)."}
@@ -1820,16 +1836,29 @@ ray_seccomp_scc_manifest() {
         | .groups = [$group]'
 }
 
+# The security settings of an SCC: all fields except the object metadata and
+# the users and groups that it is granted to. An unset field and an empty list
+# are the same, and the order of list items is not important.
+scc_security_settings() {
+  jq -S 'del(.apiVersion, .kind, .metadata, .users, .groups)
+    | del(.. | select(. == null or . == []))
+    | walk(if type == "array" then sort else . end)'
+}
+
 ensure_ray_seccomp_scc() {
-  local group="system:serviceaccounts:${AI_NS}" manifest
-  if oc get scc "${RAY_SECCOMP_SCC}" &>/dev/null; then
-    ensure_owned_scc_group "${RAY_SECCOMP_SCC}" "${group}" scc_ray_seccomp_ai_namespace
+  local scc group="system:serviceaccounts:${AI_NS}" manifest existing
+  scc="$(ray_seccomp_scc_name)"
+  manifest=$(ray_seccomp_scc_manifest "${group}") \
+    || err "Could not read the anyuid SCC to make ${scc}"
+  if existing=$(oc get scc "${scc}" -o json 2>/dev/null); then
+    # Grant an existing SCC only if it has the intended security settings.
+    [[ "$(scc_security_settings <<<"${existing}")" == "$(scc_security_settings <<<"${manifest}")" ]] \
+      || err "SCC ${scc} exists, but its security settings are not those of anyuid plus the runtime/default seccomp profile. Delete the SCC or make its settings the same, then run the installer again."
+    ensure_owned_scc_group "${scc}" "${group}" scc_ray_seccomp_ai_namespace
     return 0
   fi
-  manifest=$(ray_seccomp_scc_manifest "${group}") \
-    || err "Could not read the anyuid SCC to create ${RAY_SECCOMP_SCC}"
   printf '%s\n' "${manifest}" | oc create -f - >/dev/null \
-    || err "Failed to create SCC ${RAY_SECCOMP_SCC}"
+    || err "Failed to create SCC ${scc}"
   record_owned_component scc_ray_seccomp_created
 }
 
@@ -1854,7 +1883,7 @@ grant_privileged_scc() {
   # - privileged: also on AI platform so Splunk Standalone can write to hostPath PVCs.
   ensure_owned_scc_group privileged "system:serviceaccounts:${ai_operator_ns}" scc_privileged_ai_operator
   ensure_owned_scc_group anyuid "system:serviceaccounts:${AI_NS}" scc_anyuid_ai_namespace
-  # - splunk-ai-anyuid-seccomp: Ray head and worker pods (anyuid + RuntimeDefault seccomp).
+  # - splunk-ai-anyuid-seccomp-<AI namespace>: Ray head and worker pods (anyuid + RuntimeDefault seccomp).
   ensure_ray_seccomp_scc
   ensure_owned_scc_group privileged "system:serviceaccounts:${AI_NS}" scc_privileged_ai_namespace
   # Splunk Operator pod adds NET_BIND_SERVICE capability which anyuid blocks; needs privileged.
@@ -4398,8 +4427,8 @@ main_delete() {
   # ── 12. SCC grants added during install ──
   component_is_owned scc_privileged_ai_operator && oc adm policy remove-scc-from-group privileged "system:serviceaccounts:${ai_operator_ns}" 2>/dev/null || true
   component_is_owned scc_anyuid_ai_namespace && oc adm policy remove-scc-from-group anyuid "system:serviceaccounts:${AI_NS}" 2>/dev/null || true
-  component_is_owned scc_ray_seccomp_ai_namespace && oc adm policy remove-scc-from-group "${RAY_SECCOMP_SCC}" "system:serviceaccounts:${AI_NS}" 2>/dev/null || true
-  component_is_owned scc_ray_seccomp_created && oc delete scc "${RAY_SECCOMP_SCC}" --ignore-not-found=true 2>/dev/null || true
+  component_is_owned scc_ray_seccomp_ai_namespace && oc adm policy remove-scc-from-group "$(ray_seccomp_scc_name)" "system:serviceaccounts:${AI_NS}" 2>/dev/null || true
+  component_is_owned scc_ray_seccomp_created && oc delete scc "$(ray_seccomp_scc_name)" --ignore-not-found=true 2>/dev/null || true
   component_is_owned scc_privileged_ai_namespace && oc adm policy remove-scc-from-group privileged "system:serviceaccounts:${AI_NS}" 2>/dev/null || true
   component_is_owned scc_privileged_splunk_operator && oc adm policy remove-scc-from-group privileged "system:serviceaccounts:${splunk_operator_ns}" 2>/dev/null || true
   component_is_owned scc_anyuid_cert_manager && oc adm policy remove-scc-from-user anyuid -z cert-manager -n cert-manager 2>/dev/null || true

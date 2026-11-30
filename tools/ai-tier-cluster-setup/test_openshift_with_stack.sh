@@ -1390,16 +1390,23 @@ assert_eq "readiness requires the per-installation certFile" "1" \
 
 # PSB SEC-RUN-ASLR: Ray pods set seccompProfile RuntimeDefault, so the AI
 # namespace needs an anyuid copy that allows runtime/default.
-eval "$(grep '^readonly RAY_SECCOMP_SCC=' "${SCRIPT}")"
+eval "$(grep '^readonly RAY_SECCOMP_SCC_PREFIX=' "${SCRIPT}")"
+eval "$(extract_function ray_seccomp_scc_name)"
 eval "$(extract_function ray_seccomp_scc_manifest)"
+eval "$(extract_function scc_security_settings)"
 eval "$(extract_function ensure_ray_seccomp_scc)"
+eval "$(extract_function ensure_owned_scc_group)"
+assert_eq "each AI namespace gets its own Ray seccomp SCC" \
+  "splunk-ai-anyuid-seccomp-ai-platform|splunk-ai-anyuid-seccomp-team-b" \
+  "$(AI_NS=ai-platform ray_seccomp_scc_name)|$(AI_NS=team-b ray_seccomp_scc_name)"
 if command -v jq >/dev/null 2>&1; then
   ANYUID_FIXTURE='{"apiVersion":"security.openshift.io/v1","kind":"SecurityContextConstraints","metadata":{"name":"anyuid","uid":"x","resourceVersion":"1","annotations":{"release.openshift.io/create-only":"true"}},"priority":10,"runAsUser":{"type":"RunAsAny"},"allowPrivilegedContainer":false,"requiredDropCapabilities":["MKNOD"],"groups":["system:cluster-admins"],"users":["someone"]}'
   scc_manifest=$(
+    AI_NS="ai-platform"
     oc() { [[ "$*" == "get scc anyuid -o json" ]] && printf '%s\n' "${ANYUID_FIXTURE}"; }
     ray_seccomp_scc_manifest "system:serviceaccounts:ai-platform"
   )
-  assert_eq "Ray seccomp SCC is named for the installer" "${RAY_SECCOMP_SCC}" \
+  assert_eq "Ray seccomp SCC is named for the AI namespace" "splunk-ai-anyuid-seccomp-ai-platform" \
     "$(jq -r '.metadata.name' <<<"${scc_manifest}")"
   assert_eq "Ray seccomp SCC allows only runtime/default" '["runtime/default"]' \
     "$(jq -c '.seccompProfiles' <<<"${scc_manifest}")"
@@ -1413,40 +1420,136 @@ if command -v jq >/dev/null 2>&1; then
     "$(jq -c '.groups' <<<"${scc_manifest}")|$(jq -c '.users' <<<"${scc_manifest}")"
   assert_eq "Ray seccomp SCC drops anyuid server metadata" '["annotations","name"]' \
     "$(jq -c '.metadata | keys' <<<"${scc_manifest}")"
+
+  # Only the security settings are compared: not metadata, grants, unset
+  # fields, empty lists or the order of list items.
+  assert_eq "SCC settings ignore metadata, grants, unset fields and list order" "true" \
+    "$([[ "$(scc_security_settings <<<'{"metadata":{"name":"a","uid":"1"},"users":["u"],"groups":["g"],"priority":10,"volumes":["secret","configMap"],"allowedCapabilities":null,"defaultAddCapabilities":[]}')" \
+      == "$(scc_security_settings <<<'{"apiVersion":"v1","kind":"SecurityContextConstraints","metadata":{"name":"b"},"priority":10,"volumes":["configMap","secret"]}')" ]] && echo true || echo false)"
+  assert_eq "SCC settings see a different UID strategy" "false" \
+    "$([[ "$(scc_security_settings <<<'{"runAsUser":{"type":"RunAsAny"}}')" \
+      == "$(scc_security_settings <<<'{"runAsUser":{"type":"MustRunAsRange"}}')" ]] && echo true || echo false)"
+
+  _run_ensure_ray_seccomp_scc() (
+    local scc_fixture="$1"
+    AI_NS="ai-platform"
+    oc() {
+      printf 'oc %s\n' "$*" >> "${ray_scc_log}"
+      case "$*" in
+        "get scc splunk-ai-anyuid-seccomp-ai-platform -o json")
+          case "${scc_fixture}" in
+            same) printf '%s\n' '{"metadata":{"name":"splunk-ai-anyuid-seccomp-ai-platform","uid":"1"},"priority":10,"runAsUser":{"type":"RunAsAny"},"seccompProfiles":["runtime/default"],"allowedCapabilities":null,"users":["admin"],"groups":["system:serviceaccounts:other"]}' ;;
+            different) printf '%s\n' '{"metadata":{"name":"splunk-ai-anyuid-seccomp-ai-platform"},"priority":10,"runAsUser":{"type":"MustRunAsRange"},"seccompProfiles":["runtime/default"]}' ;;
+            *) return 1 ;;
+          esac ;;
+        "create -f -") cat >/dev/null ;;
+      esac
+    }
+    ray_seccomp_scc_manifest() {
+      printf '%s\n' '{"apiVersion":"security.openshift.io/v1","kind":"SecurityContextConstraints","metadata":{"name":"splunk-ai-anyuid-seccomp-ai-platform"},"priority":10,"runAsUser":{"type":"RunAsAny"},"seccompProfiles":["runtime/default"],"users":[],"groups":["system:serviceaccounts:ai-platform"]}'
+    }
+    record_owned_component() { printf 'owned %s\n' "$1" >> "${ray_scc_log}"; }
+    ensure_owned_scc_group() { printf 'group %s %s %s\n' "$@" >> "${ray_scc_log}"; }
+    err() { printf 'err %s\n' "$*" >> "${ray_scc_log}"; exit 1; }
+    ensure_ray_seccomp_scc
+  )
+  ray_scc_log=$(mktemp)
+  _run_ensure_ray_seccomp_scc none
+  assert_eq "a new Ray seccomp SCC is created and recorded as owned" "1|1|0|0" \
+    "$(grep -c '^oc create -f -$' "${ray_scc_log}")|$(grep -c '^owned scc_ray_seccomp_created$' "${ray_scc_log}")|$(grep -c '^group ' "${ray_scc_log}" || true)|$(grep -c '^err ' "${ray_scc_log}" || true)"
+  : > "${ray_scc_log}"
+  _run_ensure_ray_seccomp_scc same
+  assert_eq "an existing Ray seccomp SCC with the same settings is only granted to the AI namespace" "0|0|1|0" \
+    "$(grep -c '^oc create' "${ray_scc_log}" || true)|$(grep -c '^owned ' "${ray_scc_log}" || true)|$(grep -c '^group splunk-ai-anyuid-seccomp-ai-platform system:serviceaccounts:ai-platform scc_ray_seccomp_ai_namespace$' "${ray_scc_log}")|$(grep -c '^err ' "${ray_scc_log}" || true)"
+  : > "${ray_scc_log}"
+  _run_ensure_ray_seccomp_scc different
+  assert_eq "an existing Ray seccomp SCC with other settings stops the install and is not granted" "0|0|0|1" \
+    "$(grep -c '^oc create' "${ray_scc_log}" || true)|$(grep -c '^owned ' "${ray_scc_log}" || true)|$(grep -c '^group ' "${ray_scc_log}" || true)|$(grep -c '^err SCC splunk-ai-anyuid-seccomp-ai-platform exists, but its security settings' "${ray_scc_log}" || true)"
+  rm -f "${ray_scc_log}"
+
+  # oc adm policy add-scc-to-group stores the grant in a ClusterRoleBinding to
+  # system:openshift:scc:<scc>. An existing grant there is not installer owned.
+  _run_ensure_owned_scc_group() (
+    local grant="$1"
+    oc() {
+      printf 'oc %s\n' "$*" >> "${scc_group_log}"
+      case "$*" in
+        "get scc anyuid -o json")
+          if [[ "${grant}" == "groups" ]]; then
+            printf '%s\n' '{"groups":["system:cluster-admins","system:serviceaccounts:ai-platform"]}'
+          else
+            printf '%s\n' '{"groups":["system:cluster-admins"]}'
+          fi ;;
+        "get clusterrolebinding -o json")
+          if [[ "${grant}" == "rbac" ]]; then
+            printf '%s\n' '{"items":[{"roleRef":{"kind":"ClusterRole","name":"system:openshift:scc:anyuid"},"subjects":[{"kind":"Group","name":"system:serviceaccounts:ai-platform"}]}]}'
+          else
+            printf '%s\n' '{"items":[{"roleRef":{"kind":"ClusterRole","name":"system:openshift:scc:anyuid"},"subjects":[{"kind":"Group","name":"system:serviceaccounts:other"}]},{"roleRef":{"kind":"ClusterRole","name":"system:openshift:scc:privileged"},"subjects":[{"kind":"Group","name":"system:serviceaccounts:ai-platform"}]}]}'
+          fi ;;
+      esac
+    }
+    record_owned_component() { printf 'owned %s\n' "$1" >> "${scc_group_log}"; }
+    err() { printf 'err %s\n' "$*" >> "${scc_group_log}"; exit 1; }
+    ensure_owned_scc_group anyuid system:serviceaccounts:ai-platform scc_anyuid_ai_namespace
+  )
+  for grant in groups rbac none; do
+    scc_group_log=$(mktemp)
+    _run_ensure_owned_scc_group "${grant}"
+    printf -v "scc_group_result_${grant}" '%s' \
+      "$(grep -c '^oc adm policy add-scc-to-group anyuid system:serviceaccounts:ai-platform$' "${scc_group_log}" || true)|$(grep -c '^owned scc_anyuid_ai_namespace$' "${scc_group_log}" || true)"
+    rm -f "${scc_group_log}"
+  done
+  assert_eq "a grant in the SCC groups is not added again or recorded as owned" "0|0" "${scc_group_result_groups}"
+  assert_eq "a grant through RBAC is not added again or recorded as owned" "0|0" "${scc_group_result_rbac}"
+  assert_eq "a missing grant is added and recorded as owned" "1|1" "${scc_group_result_none}"
 else
-  echo "  SKIP: jq not installed; Ray seccomp SCC manifest checks skipped"
+  echo "  SKIP: jq not installed; Ray seccomp SCC checks skipped"
 fi
 assert_eq "Ray seccomp SCC sorts after anyuid at the same priority" "true" \
-  "$([[ "anyuid" < "${RAY_SECCOMP_SCC}" ]] && echo true || echo false)"
-
-_run_ensure_ray_seccomp_scc() (
-  local scc_exists="$1"
-  AI_NS="ai-platform"
-  oc() {
-    printf 'oc %s\n' "$*" >> "${ray_scc_log}"
-    case "$*" in
-      "get scc ${RAY_SECCOMP_SCC}") [[ "${scc_exists}" == "true" ]] ;;
-      "create -f -") cat >/dev/null ;;
-    esac
-  }
-  ray_seccomp_scc_manifest() { echo '{}'; }
-  record_owned_component() { printf 'owned %s\n' "$1" >> "${ray_scc_log}"; }
-  ensure_owned_scc_group() { printf 'group %s %s %s\n' "$@" >> "${ray_scc_log}"; }
-  ensure_ray_seccomp_scc
-)
-ray_scc_log=$(mktemp)
-_run_ensure_ray_seccomp_scc false
-assert_eq "a new Ray seccomp SCC is created and recorded as owned" "1|1|0" \
-  "$(grep -c '^oc create -f -$' "${ray_scc_log}")|$(grep -c '^owned scc_ray_seccomp_created$' "${ray_scc_log}")|$(grep -c '^group ' "${ray_scc_log}" || true)"
-: > "${ray_scc_log}"
-_run_ensure_ray_seccomp_scc true
-assert_eq "an existing Ray seccomp SCC is only granted to the AI namespace" "0|1" \
-  "$(grep -c '^oc create' "${ray_scc_log}" || true)|$(grep -c "^group ${RAY_SECCOMP_SCC} system:serviceaccounts:ai-platform scc_ray_seccomp_ai_namespace$" "${ray_scc_log}")"
-rm -f "${ray_scc_log}"
+  "$([[ "anyuid" < "$(AI_NS=ai-platform ray_seccomp_scc_name)" ]] && echo true || echo false)"
 assert_eq "install grants the Ray seccomp SCC with the namespace SCCs" "1" \
   "$(extract_function grant_privileged_scc | grep -c '^  ensure_ray_seccomp_scc$' || true)"
-assert_eq "delete removes the Ray seccomp SCC only when the installer created it" "1" \
-  "$(grep -c 'component_is_owned scc_ray_seccomp_created && oc delete scc "${RAY_SECCOMP_SCC}"' "${SCRIPT}" || true)"
+assert_eq "delete removes the Ray seccomp SCC of this AI namespace only when the installer created it" "1" \
+  "$(grep -c 'component_is_owned scc_ray_seccomp_created && oc delete scc "$(ray_seccomp_scc_name)"' "${SCRIPT}" || true)"
+assert_eq "delete removes only a Ray seccomp SCC grant that the installer added" "1" \
+  "$(grep -c 'component_is_owned scc_ray_seccomp_ai_namespace && oc adm policy remove-scc-from-group "$(ray_seccomp_scc_name)" "system:serviceaccounts:${AI_NS}"' "${SCRIPT}" || true)"
+
+# openshift.grantPrivilegedSCC: false turns off the namespace-wide SCC grants.
+# yq's "//" operator also replaces a YAML boolean false, so load_config must
+# default only an omitted key.
+_load_grant_privileged_scc_setting() (
+  local value="$1" tmp config
+  tmp=$(mktemp -d)
+  config="${tmp}/config.yaml"
+  cat > "${config}" <<'YAML'
+images:
+  registry: registry.apps.example.com
+openshift:
+  nodeLabelStrategy: auto
+YAML
+  [[ "${value}" == "omitted" ]] || printf '  grantPrivilegedSCC: %s\n' "${value}" >> "${config}"
+  yq() { "${REAL_YQ}" "$@"; }
+  oc() { printf '%s\n' "apps.example.com"; }
+  CONFIG_FILE="${config}"
+  QUALIFIED_RAY_RUNTIME_VERSION="2.56.0"
+  QUALIFIED_OPENSHIFT_MINOR="4.21"
+  AIRGAP_MODE="false"
+  load_config
+  printf '%s\n' "${GRANT_PRIVILEGED_SCC}"
+  rm -rf "${tmp}"
+)
+if [[ -n "${REAL_YQ}" ]]; then
+  assert_eq "load_config defaults omitted grantPrivilegedSCC to true" "true" \
+    "$(_load_grant_privileged_scc_setting omitted)"
+  assert_eq "load_config preserves explicit grantPrivilegedSCC false" "false" \
+    "$(_load_grant_privileged_scc_setting false)"
+  assert_eq "load_config preserves quoted grantPrivilegedSCC false" "false" \
+    "$(_load_grant_privileged_scc_setting '"false"')"
+  assert_eq "load_config keeps explicit grantPrivilegedSCC true" "true" \
+    "$(_load_grant_privileged_scc_setting true)"
+else
+  echo "  SKIP: yq not installed; grantPrivilegedSCC parsing checks skipped"
+fi
 
 echo
 echo "Results: ${PASS} passed, ${FAIL} failed"

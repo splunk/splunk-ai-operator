@@ -1051,10 +1051,13 @@ The Splunk AI Operator sets `seccompProfile: RuntimeDefault` on the Ray head
 and worker pods. This seccomp profile prevents a process from turning off
 address space layout randomization (PSB SEC-RUN-ASLR). The built-in `anyuid`
 SCC does not allow a seccomp profile. Thus the installer also creates the
-`splunk-ai-anyuid-seccomp` SCC and grants it to the AI workload namespace. This
-SCC is a copy of `anyuid` that also allows `runtime/default`. It has the same
-priority as `anyuid`, so pods without a seccomp profile continue to use
-`anyuid`.
+`splunk-ai-anyuid-seccomp-<namespace>` SCC for the AI workload namespace and
+grants it to that namespace. This SCC is a copy of `anyuid` that also allows
+`runtime/default`. It has the same priority as `anyuid`, so pods without a
+seccomp profile continue to use `anyuid`. If this SCC already exists, the
+installer uses it only when it has the same security settings, and stops with
+an error when its settings are different. The `clean-all` command deletes the
+SCC only when the installer created it.
 
 Set `openshift.grantPrivilegedSCC: false` only when a cluster administrator has
 already granted the required SCC access. This setting disables the installer's
