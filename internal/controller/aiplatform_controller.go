@@ -28,6 +28,7 @@ import (
 	"github.com/splunk/splunk-ai-operator/pkg/config"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -66,6 +67,7 @@ const aiPlatformFinalizer = "ai.splunk.com/aiplatform-protect"
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=roles,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=rolebindings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
 
 // AIPlatformReconciler reconciles a AIPlatform
 type AIPlatformReconciler struct {
@@ -196,6 +198,8 @@ func (r *AIPlatformReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		// RBAC resources for Ray autoscaler
 		Owns(&rbacv1.Role{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&rbacv1.RoleBinding{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		// Trusted-access NetworkPolicies for Ray and Weaviate (CCF-18235)
+		Owns(&networkingv1.NetworkPolicy{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		// Keep platform predicates light and scoped to the primary resource
 		WithEventFilter(predicate.Or(
 			common.GenerationChangedPredicate(),

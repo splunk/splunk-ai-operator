@@ -65,6 +65,9 @@ func (r *AIPlatformReconciler) Reconcile(ctx context.Context, p *aiApi.AIPlatfor
 		fn   func(context.Context, *aiApi.AIPlatform) error
 	}{
 		{"Validate", r.validate},
+		// Create the trusted-access NetworkPolicies before the Ray and
+		// Weaviate pods start (SEC-CSP-LOGTRUST, CCF-18235).
+		{"NetworkPolicy", r.ReconcileNetworkPolicies},
 		//{"ApplicationsConfigMap", raybuilder.ReconcileApplicationsConfigMap},
 		//{"InstancesConfigMap", raybuilder.ReconcileInstancesConfigMap},
 		//{"ServeConfigMap", raybuilder.ReconcileServeConfigMap},

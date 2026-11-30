@@ -647,6 +647,19 @@ func (r *SaiaReconciler) reconcilePostInstallHook(
 				if c.Type == batchv1.JobComplete && c.Status == corev1.ConditionTrue {
 					return nil
 				}
+			}
+			// A Job from an operator version before the Weaviate
+			// NetworkPolicy has no client label, so its pods cannot reach
+			// Weaviate. The pod template is immutable: replace the Job.
+			if job.Spec.Template.Labels[common.VectorDBClientLabel] != "true" {
+				err := r.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground))
+				if err != nil && !apierrors.IsNotFound(err) {
+					return fmt.Errorf("deleting Job %q without Weaviate client label: %w", job.Name, err)
+				}
+				ai.Status.SchemaJobId = ""
+				return fmt.Errorf("deleted Job %q without Weaviate client label, recreating", job.Name)
+			}
+			for _, c := range job.Status.Conditions {
 				if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue {
 					r.Recorder.Event(ai, corev1.EventTypeWarning, "InvalidSpec", fmt.Sprintf("Job %q failed", job.Name))
 					return fmt.Errorf("job %q failed", job.Name)
@@ -665,6 +678,11 @@ func (r *SaiaReconciler) reconcilePostInstallHook(
 		Spec: batchv1.JobSpec{
 			BackoffLimit: &backoffLimit,
 			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{
+					// The schema setup writes to Weaviate, so the
+					// Weaviate NetworkPolicy must admit this pod.
+					Labels: map[string]string{common.VectorDBClientLabel: "true"},
+				},
 				Spec: corev1.PodSpec{
 					SecurityContext: podsecurity.RuntimeDefaultSeccomp(),
 					RestartPolicy:   corev1.RestartPolicyNever,
@@ -1170,7 +1188,7 @@ func (r *SaiaReconciler) reconcileSAIADeployment(
 		// Always update the pod template
 		deployment.Spec.Template = corev1.PodTemplateSpec{
 			ObjectMeta: metav1.ObjectMeta{
-				Labels:      map[string]string{"app": ai.Name, "component": ai.Name},
+				Labels:      map[string]string{"app": ai.Name, "component": ai.Name, common.VectorDBClientLabel: "true"},
 				Annotations: annotations,
 			},
 			Spec: corev1.PodSpec{
@@ -1295,7 +1313,7 @@ func (r *SaiaReconciler) reconcileSAIAv2Deployment(
 
 		deployment.Spec.Template = corev1.PodTemplateSpec{
 			ObjectMeta: metav1.ObjectMeta{
-				Labels:      map[string]string{"app": ai.Name, "component": component},
+				Labels:      map[string]string{"app": ai.Name, "component": component, common.VectorDBClientLabel: "true"},
 				Annotations: annotations,
 			},
 			Spec: corev1.PodSpec{
@@ -1435,7 +1453,7 @@ func (r *SaiaReconciler) reconcileSAIAv2Worker(
 
 		deployment.Spec.Template = corev1.PodTemplateSpec{
 			ObjectMeta: metav1.ObjectMeta{
-				Labels:      map[string]string{"app": ai.Name, "component": component},
+				Labels:      map[string]string{"app": ai.Name, "component": component, common.VectorDBClientLabel: "true"},
 				Annotations: annotations,
 			},
 			Spec: corev1.PodSpec{
