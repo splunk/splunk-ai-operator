@@ -109,6 +109,7 @@ func TestRuntimeReadinessGates(t *testing.T) {
 		{"HPA chose a different count", func(f *readinessFixture) { f.ai.Spec.Replicas = 1 }, "Ready", "Available"},
 		{"zero replicas", func(f *readinessFixture) { f.dep.Spec.Replicas = ptr(int32(0)) }, deploymentReady, "ReplicaTargetMismatch"},
 		{"stale deployment", func(f *readinessFixture) { f.dep.Status.ObservedGeneration-- }, deploymentReady, "DeploymentNotObserved"},
+		{"outdated applied template", func(f *readinessFixture) { f.dep.Spec.Template.Spec.Containers[0].Image = "previous:image" }, deploymentReady, "DeploymentTemplatePending"},
 		{"partial update", func(f *readinessFixture) { f.dep.Status.UpdatedReplicas = 1 }, deploymentReady, "RolloutPending"},
 		{"partial availability", func(f *readinessFixture) { f.dep.Status.AvailableReplicas = 1 }, deploymentReady, "RolloutPending"},
 		{"old ready pods with new rollout", func(f *readinessFixture) { f.dep.Status.Replicas = 3 }, deploymentReady, "RolloutPending"},
@@ -166,9 +167,10 @@ func TestRuntimeReadinessGates(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newReadinessFixture(t)
+			expected := f.dep.DeepCopy()
 			tc.mutate(f)
 			r := f.reconciler(t)
-			require.NoError(t, r.observeReadiness(context.Background(), f.ai))
+			require.NoError(t, r.observeReadiness(context.Background(), f.ai, expected))
 			c := meta.FindStatusCondition(f.ai.Status.Conditions, tc.kind)
 			require.NotNil(t, c)
 			assert.Equal(t, tc.reason, c.Reason)
@@ -197,7 +199,7 @@ func TestRuntimeReadinessObservationErrorIsNotHealthyOrLeaked(t *testing.T) {
 	f := newReadinessFixture(t)
 	r := f.reconciler(t)
 	r.Client = readinessReadFailure{r.Client}
-	require.Error(t, r.observeReadiness(context.Background(), f.ai))
+	require.Error(t, r.observeReadiness(context.Background(), f.ai, f.dep))
 	assert.Equal(t, metav1.ConditionFalse, meta.FindStatusCondition(f.ai.Status.Conditions, "Ready").Status)
 	for _, c := range f.ai.Status.Conditions {
 		assert.NotContains(t, c.Message, "private-error-canary")
@@ -208,19 +210,19 @@ func TestRuntimeReadinessTransitionsAreStable(t *testing.T) {
 	f := newReadinessFixture(t)
 	r := f.reconciler(t)
 	ctx := context.Background()
-	require.NoError(t, r.observeReadiness(ctx, f.ai))
+	require.NoError(t, r.observeReadiness(ctx, f.ai, f.dep))
 	before := f.ai.DeepCopy().Status.Conditions
-	require.NoError(t, r.observeReadiness(ctx, f.ai))
+	require.NoError(t, r.observeReadiness(ctx, f.ai, f.dep))
 	assert.Equal(t, before, f.ai.Status.Conditions)
 	slice := &discoveryv1.EndpointSlice{}
 	require.NoError(t, r.Get(ctx, client.ObjectKeyFromObject(f.slice), slice))
 	slice.Endpoints = nil
 	require.NoError(t, r.Update(ctx, slice))
-	require.NoError(t, r.observeReadiness(ctx, f.ai))
+	require.NoError(t, r.observeReadiness(ctx, f.ai, f.dep))
 	assertConditionFalse(t, f.ai.Status.Conditions, "Ready")
 	slice.Endpoints = f.slice.Endpoints
 	require.NoError(t, r.Update(ctx, slice))
-	require.NoError(t, r.observeReadiness(ctx, f.ai))
+	require.NoError(t, r.observeReadiness(ctx, f.ai, f.dep))
 	assertConditionTrue(t, f.ai.Status.Conditions, "Ready")
 }
 

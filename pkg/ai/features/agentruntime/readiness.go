@@ -65,8 +65,8 @@ func blockRuntimeCondition(ai *aiv1.AIService, kind, stage string) {
 func safePriorReason(reason string) string {
 	switch reason {
 	case "Failed", "TimedOut", "Pending", "Superseded", "ReconcileFailed", "InvalidCheckpointSecret", "CheckpointSecretMissing", "InvalidCheckpointEnvironment", "InvalidConfiguration",
-		"DeploymentMissing", "ObservationFailed", "DeploymentUnavailable", "ReplicaTargetMismatch", "DeploymentNotObserved",
-		"SelectorMismatch", "RolloutPending", "PodsNotReady", "ServiceMissing", "ServiceUnavailable", "ServicePortMismatch",
+		"DeploymentMissing", "ObservationFailed", "DeploymentUnavailable", "ReplicaTargetMismatch", "DeploymentNotObserved", "DeploymentTemplatePending",
+		"SelectorMismatch", "RolloutPending", "RolloutDeadlineExceeded", "PodsNotReady", "ServiceMissing", "ServiceUnavailable", "ServicePortMismatch",
 		"EndpointSliceMismatch", "EndpointTargetMismatch", "EndpointsPending":
 		return reason
 	default:
@@ -76,8 +76,8 @@ func safePriorReason(reason string) string {
 
 // observeReadiness runs after both objects have been reconciled. Waiting for
 // Deployment availability must not prevent the Service from being created.
-func (r *AgentRuntimeReconciler) observeReadiness(ctx context.Context, ai *aiv1.AIService) error {
-	pods, depErr := r.observeDeployment(ctx, ai)
+func (r *AgentRuntimeReconciler) observeReadiness(ctx context.Context, ai *aiv1.AIService, reconciledDeployment *appsv1.Deployment) error {
+	pods, depErr := r.observeDeployment(ctx, ai, reconciledDeployment)
 	svc, svcErr := r.observeService(ctx, ai)
 	var endpointErr error
 	if depErr == nil && svcErr == nil && svc != nil {
@@ -116,13 +116,13 @@ func firstObservationError(errs ...error) error {
 
 // observeDeployment also returns the healthy current Pods that endpoints may
 // target. Replica counts alone cannot establish ownership or probe health.
-func (r *AgentRuntimeReconciler) observeDeployment(ctx context.Context, ai *aiv1.AIService) (map[types.UID]*corev1.Pod, error) {
+func (r *AgentRuntimeReconciler) observeDeployment(ctx context.Context, ai *aiv1.AIService, reconciled *appsv1.Deployment) (map[types.UID]*corev1.Pod, error) {
 	pods := map[types.UID]*corev1.Pod{}
 	fail := func(reason, message string) {
 		setRuntimeCondition(ai, deploymentReady, metav1.ConditionFalse, reason, message)
 	}
 	dep := &appsv1.Deployment{}
-	if err := r.Get(ctx, client.ObjectKey{Namespace: ai.Namespace, Name: ai.Name + "-agentruntime-deployment"}, dep); err != nil {
+	if err := r.Get(ctx, client.ObjectKeyFromObject(reconciled), dep); err != nil {
 		if apierrors.IsNotFound(err) {
 			fail("DeploymentMissing", "waiting for the runtime Deployment")
 			return pods, nil
@@ -132,6 +132,13 @@ func (r *AgentRuntimeReconciler) observeDeployment(ctx context.Context, ai *aiv1
 	}
 	if !metav1.IsControlledBy(dep, ai) || dep.DeletionTimestamp != nil {
 		fail("DeploymentUnavailable", "runtime Deployment must be owned by this AIService and not terminating")
+		return pods, nil
+	}
+	// A cached observation may still describe the previous healthy rollout.
+	// Compare with the applied template, even when only an operator image
+	// mapping changed and the AIService generation remained the same.
+	if dep.UID != reconciled.UID || dep.Generation < reconciled.Generation || !equality.Semantic.DeepEqual(dep.Spec.Template, reconciled.Spec.Template) {
+		fail("DeploymentTemplatePending", "waiting to observe the reconciled runtime Pod template")
 		return pods, nil
 	}
 	if dep.Spec.Replicas == nil || *dep.Spec.Replicas <= 0 {
@@ -152,6 +159,12 @@ func (r *AgentRuntimeReconciler) observeDeployment(ctx context.Context, ai *aiv1
 	// Require the entire desired rollout to converge, including removal of surplus
 	// old replicas, before that capacity can satisfy readiness.
 	if dep.Status.UpdatedReplicas != want || dep.Status.Replicas != want || dep.Status.ReadyReplicas < want || dep.Status.AvailableReplicas < want || dep.Status.UnavailableReplicas != 0 {
+		for _, condition := range dep.Status.Conditions {
+			if condition.Type == appsv1.DeploymentProgressing && condition.Status == corev1.ConditionFalse && condition.Reason == "ProgressDeadlineExceeded" {
+				fail("RolloutDeadlineExceeded", "runtime rollout exceeded its progress deadline; check Pod image pulls and readiness, then restore the previous supported configuration if needed")
+				return pods, nil
+			}
+		}
 		fail("RolloutPending", fmt.Sprintf("waiting for all %d desired runtime replicas: %d updated, %d ready, %d available, %d total", want, dep.Status.UpdatedReplicas, dep.Status.ReadyReplicas, dep.Status.AvailableReplicas, dep.Status.Replicas))
 		return pods, nil
 	}

@@ -207,7 +207,8 @@ func TestAgentRuntimeReconciler_BuildsDeploymentServiceAndHPA(t *testing.T) {
 		Recorder: record.NewFakeRecorder(10),
 	}
 
-	require.NoError(t, reconciler.reconcileDeployment(context.Background(), ai))
+	_, err := reconciler.reconcileDeployment(context.Background(), ai)
+	require.NoError(t, err)
 	require.NoError(t, reconciler.reconcileService(context.Background(), ai))
 	require.NoError(t, reconciler.reconcileHPA(context.Background(), ai))
 
@@ -433,7 +434,8 @@ func TestAgentRuntimeReconciler_BoundsSelectorsForLongAIServiceName(t *testing.T
 		Recorder: record.NewFakeRecorder(10),
 	}
 
-	require.NoError(t, reconciler.reconcileDeployment(context.Background(), ai))
+	_, err := reconciler.reconcileDeployment(context.Background(), ai)
+	require.NoError(t, err)
 	require.NoError(t, reconciler.reconcileService(context.Background(), ai))
 
 	deployment := &appsv1.Deployment{}
