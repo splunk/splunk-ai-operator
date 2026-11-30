@@ -80,6 +80,18 @@ func (c slimResourceClient) List(ctx context.Context, list client.ObjectList, op
 	return c.reader.List(ctx, list, opts...)
 }
 
+type runtimeDeploymentClient struct {
+	client.Client
+	reader client.Reader
+}
+
+func (c runtimeDeploymentClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if _, ok := obj.(*appsv1.Deployment); ok {
+		return c.reader.Get(ctx, key, obj, opts...)
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
 // +kubebuilder:rbac:groups=ai.splunk.com,resources=aiservices,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=ai.splunk.com,resources=aiservices/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=ai.splunk.com,resources=aiservices/finalizers,verbs=update
@@ -192,10 +204,17 @@ func (r *AIServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	handlerInit := time.Now()
 	featureClient := r.Client
-	if featureName == "slim" && r.apiReader != nil {
-		// Trust repair can race with the Deployment and Service caches. Read
-		// current resources before deciding whether to restore SLIM traffic.
-		featureClient = slimResourceClient{Client: r.Client, reader: r.apiReader}
+	if r.apiReader != nil {
+		switch featureName {
+		case "slim":
+			// Trust repair can race with the Deployment and Service caches. Read
+			// current resources before deciding whether to restore SLIM traffic.
+			featureClient = slimResourceClient{Client: r.Client, reader: r.apiReader}
+		case "agentruntime":
+			// A fast rollback can request a template still visible in the cache.
+			// Read the stored Deployment so the change is not mistaken for a no-op.
+			featureClient = runtimeDeploymentClient{Client: r.Client, reader: r.apiReader}
+		}
 	}
 	handler, err := factory.New(ctx, featureClient, r.Scheme, ai, r.Recorder)
 	telemetry.ObserveReconcileStage(ctx, "handler_init", handlerInit)

@@ -138,6 +138,7 @@ func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.
 		}
 	}()
 
+	var reconciledDeployment *appsv1.Deployment
 	stages := []struct {
 		name string
 		fn   func(context.Context, *aiv1.AIService) error
@@ -148,7 +149,11 @@ func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.
 		{"AgentRuntimeConfigMap", r.reconcileConfigMap},
 		{"Certificate", r.reconcileCertificate},
 		{"PostgresSchemaSetup", r.reconcilePostgresSchemaSetup},
-		{"AgentRuntimeDeployment", r.reconcileDeployment},
+		{"AgentRuntimeDeployment", func(ctx context.Context, ai *aiv1.AIService) error {
+			var err error
+			reconciledDeployment, err = r.reconcileDeployment(ctx, ai)
+			return err
+		}},
 		{"AgentRuntimeDisruptionBudget", r.reconcileDisruptionBudget},
 		{"AgentRuntimeService", r.reconcileService},
 		{"AgentRuntimeHPA", r.reconcileHPA},
@@ -199,7 +204,7 @@ func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.
 		}
 		setRuntimeCondition(aiservice, stage.name+"Ready", metav1.ConditionTrue, reason, message)
 	}
-	return safeRuntimeError(r.observeReadiness(ctx, aiservice), "cannot observe runtime readiness; check API availability and operator permissions")
+	return safeRuntimeError(r.observeReadiness(ctx, aiservice, reconciledDeployment), "cannot observe runtime readiness; check API availability and operator permissions")
 }
 
 func (r *AgentRuntimeReconciler) validateAIService(ctx context.Context, ai *aiv1.AIService) error {
@@ -783,10 +788,10 @@ func schemaJobFailed(job *batchv1.Job) bool {
 	return false
 }
 
-func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *aiv1.AIService) error {
+func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *aiv1.AIService) (*appsv1.Deployment, error) {
 	config, err := resolveAgentRuntimeConfig(ai)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	labels, annotations := labelsAndAnnotations(ai)
@@ -898,9 +903,9 @@ func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *ai
 		return nil
 	}); err != nil {
 		r.Recorder.Event(ai, corev1.EventTypeWarning, "InvalidSpec", "create/update Deployment failed")
-		return fmt.Errorf("create/update Deployment: %w", err)
+		return nil, fmt.Errorf("create/update Deployment: %w", err)
 	}
-	return nil
+	return deployment, nil
 }
 
 func (r *AgentRuntimeReconciler) reconcileService(ctx context.Context, ai *aiv1.AIService) error {

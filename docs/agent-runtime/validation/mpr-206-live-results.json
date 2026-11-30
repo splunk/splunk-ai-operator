@@ -1,0 +1,465 @@
+{
+  "validationDate": "2026-11-27",
+  "cluster": "agentruntime-dev",
+  "profile": "cpuOnly",
+  "scope": "Isolated operator development smoke with disposable PostgreSQL on the existing CPU cluster",
+  "sourceCommit": "32c1872e361bfe45110060ec73fbcfb407853e55",
+  "sourceTreeSHA256": "bd40fe62632ef8414222688aa92009bc8b66555010989f4e52aa440e77788e66",
+  "controllerSHA256": "6435e71eafbe3ecdf00445478a3b7f3aee2d0631be382107b53067f0a12aa6f3",
+  "result": "passed",
+  "selectedRuntimeTags": {
+    "baseline": "202609221052-eae3b33005a5",
+    "target": "202609171813-23bf6e41bd86"
+  },
+  "verifiedManifestDigests": {
+    "baselineRuntime": "sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219",
+    "carrier": "sha256:d73301133cf67ce561bd04b52a5f7947134cad955c18bba1ab2ea0537c0319f5",
+    "schemaSetup": "sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987",
+    "slim": "sha256:f4ea9e5f9e9a8f2d09e3349a5cb5a462661793b69816bd9f2e1d45eececf8710",
+    "targetRuntime": "sha256:f5ced711a3c22b4a8458be62bef4c75e6572774699a9c0419d7125a8f02b4713"
+  },
+  "initialRegistryPreflight": {
+    "direction": "upgrade",
+    "profile": "cpuOnly",
+    "provider": "mltk",
+    "approvalSHA256": "216f007dadc715e1dcac97495fcf6b5efd01977f2ca3b2f32f81e59bf5eb5755",
+    "fromVersion": "v2.0.0",
+    "fromCandidateSHA256": "38f08fd8ba8c3a5b85be2be2e555402f78d4d07b9ed5e5757249c35faf6632f1",
+    "fromLogLevel": "info",
+    "toVersion": "smoke-target-20260917",
+    "toCandidateSHA256": "bd469e7d5676a44ada34405344b2a04c035ff3a536ac465beb298f7804591b71",
+    "toLogLevel": "warning",
+    "verifiedManifestDigests": {
+      "baseline": "sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219",
+      "carrier": "sha256:d73301133cf67ce561bd04b52a5f7947134cad955c18bba1ab2ea0537c0319f5",
+      "schema": "sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987",
+      "slim": "sha256:f4ea9e5f9e9a8f2d09e3349a5cb5a462661793b69816bd9f2e1d45eececf8710",
+      "target": "sha256:f5ced711a3c22b4a8458be62bef4c75e6572774699a9c0419d7125a8f02b4713"
+    }
+  },
+  "snapshots": {
+    "baseline": {
+      "observedUTC": "2026-11-27T10:08:16.239540+00:00",
+      "runtimeVersion": "v2.0.0",
+      "runtimeManifestDigest": "sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219",
+      "logLevel": "info",
+      "deploymentGeneration": 1,
+      "deploymentTemplateSHA256": "c0caca5912e435936b341e5265410d861ea533d1e9bebd174074a0ff86be4ecc",
+      "runtimeConditions": [
+        {
+          "observedGeneration": 1,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeNetworkPolicyReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ValidateReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ServiceAccountReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeConfigMapReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "CertificateReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Succeeded",
+          "status": "True",
+          "type": "PostgresSchemaSetupReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Available",
+          "status": "True",
+          "type": "AgentRuntimeDeploymentReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeDisruptionBudgetReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Configured",
+          "status": "True",
+          "type": "AgentRuntimeServiceReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeHPAReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ServiceMonitorReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Available",
+          "status": "True",
+          "type": "AgentRuntimeEndpointReady"
+        },
+        {
+          "observedGeneration": 1,
+          "reason": "Available",
+          "status": "True",
+          "type": "Ready"
+        }
+      ],
+      "platformReady": {
+        "status": "True",
+        "reason": "AllReconciled",
+        "observedGeneration": 1
+      },
+      "serviceEndpointReady": true,
+      "carrierImportPassed": true,
+      "syntheticSQLMarkerPresent": true
+    },
+    "target": {
+      "observedUTC": "2026-11-27T10:08:55.813834+00:00",
+      "runtimeVersion": "smoke-target-20260917",
+      "runtimeManifestDigest": "sha256:f5ced711a3c22b4a8458be62bef4c75e6572774699a9c0419d7125a8f02b4713",
+      "logLevel": "warning",
+      "deploymentGeneration": 2,
+      "deploymentTemplateSHA256": "de829f5b46650f3fef336f3c4edc3d3140925678ec9cfa02c99f6b53e0d9dd08",
+      "runtimeConditions": [
+        {
+          "observedGeneration": 2,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeNetworkPolicyReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ValidateReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ServiceAccountReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeConfigMapReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "CertificateReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Succeeded",
+          "status": "True",
+          "type": "PostgresSchemaSetupReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Available",
+          "status": "True",
+          "type": "AgentRuntimeDeploymentReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeDisruptionBudgetReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Configured",
+          "status": "True",
+          "type": "AgentRuntimeServiceReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeHPAReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ServiceMonitorReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Available",
+          "status": "True",
+          "type": "AgentRuntimeEndpointReady"
+        },
+        {
+          "observedGeneration": 2,
+          "reason": "Available",
+          "status": "True",
+          "type": "Ready"
+        }
+      ],
+      "platformReady": {
+        "status": "True",
+        "reason": "AllReconciled",
+        "observedGeneration": 2
+      },
+      "serviceEndpointReady": true,
+      "carrierImportPassed": true,
+      "syntheticSQLMarkerPresent": true
+    },
+    "restored": {
+      "observedUTC": "2026-11-27T10:09:38.808972+00:00",
+      "runtimeVersion": "v2.0.0",
+      "runtimeManifestDigest": "sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219",
+      "logLevel": "info",
+      "deploymentGeneration": 3,
+      "deploymentTemplateSHA256": "c0caca5912e435936b341e5265410d861ea533d1e9bebd174074a0ff86be4ecc",
+      "runtimeConditions": [
+        {
+          "observedGeneration": 3,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeNetworkPolicyReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ValidateReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ServiceAccountReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeConfigMapReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "CertificateReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Succeeded",
+          "status": "True",
+          "type": "PostgresSchemaSetupReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Available",
+          "status": "True",
+          "type": "AgentRuntimeDeploymentReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeDisruptionBudgetReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Configured",
+          "status": "True",
+          "type": "AgentRuntimeServiceReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "AgentRuntimeHPAReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Reconciled",
+          "status": "True",
+          "type": "ServiceMonitorReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Available",
+          "status": "True",
+          "type": "AgentRuntimeEndpointReady"
+        },
+        {
+          "observedGeneration": 3,
+          "reason": "Available",
+          "status": "True",
+          "type": "Ready"
+        }
+      ],
+      "platformReady": {
+        "status": "True",
+        "reason": "AllReconciled",
+        "observedGeneration": 3
+      },
+      "serviceEndpointReady": true,
+      "carrierImportPassed": true,
+      "syntheticSQLMarkerPresent": true
+    }
+  },
+  "transitions": {
+    "upgrade": {
+      "passed": true,
+      "preflight": {
+        "direction": "upgrade",
+        "profile": "cpuOnly",
+        "provider": "mltk",
+        "approvalSHA256": "216f007dadc715e1dcac97495fcf6b5efd01977f2ca3b2f32f81e59bf5eb5755",
+        "fromVersion": "v2.0.0",
+        "fromCandidateSHA256": "38f08fd8ba8c3a5b85be2be2e555402f78d4d07b9ed5e5757249c35faf6632f1",
+        "fromLogLevel": "info",
+        "toVersion": "smoke-target-20260917",
+        "toCandidateSHA256": "bd469e7d5676a44ada34405344b2a04c035ff3a536ac465beb298f7804591b71",
+        "toLogLevel": "warning",
+        "verifiedManifestDigests": {
+          "baseline": "sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219",
+          "carrier": "sha256:d73301133cf67ce561bd04b52a5f7947134cad955c18bba1ab2ea0537c0319f5",
+          "schema": "sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987",
+          "slim": "sha256:f4ea9e5f9e9a8f2d09e3349a5cb5a462661793b69816bd9f2e1d45eececf8710",
+          "target": "sha256:f5ced711a3c22b4a8458be62bef4c75e6572774699a9c0419d7125a8f02b4713"
+        }
+      },
+      "observations": [
+        {
+          "deploymentGeneration": 2,
+          "ready": {
+            "observedGeneration": 2,
+            "reason": "DeploymentNotObserved",
+            "status": "False"
+          },
+          "runtimeGeneration": 2,
+          "runtimeVersion": "smoke-target-20260917",
+          "deploymentManifestDigest": "sha256:f5ced711a3c22b4a8458be62bef4c75e6572774699a9c0419d7125a8f02b4713"
+        },
+        {
+          "deploymentGeneration": 2,
+          "ready": {
+            "observedGeneration": 2,
+            "reason": "RolloutPending",
+            "status": "False"
+          },
+          "runtimeGeneration": 2,
+          "runtimeVersion": "smoke-target-20260917",
+          "deploymentManifestDigest": "sha256:f5ced711a3c22b4a8458be62bef4c75e6572774699a9c0419d7125a8f02b4713"
+        },
+        {
+          "deploymentGeneration": 2,
+          "ready": {
+            "observedGeneration": 2,
+            "reason": "Available",
+            "status": "True"
+          },
+          "runtimeGeneration": 2,
+          "runtimeVersion": "smoke-target-20260917",
+          "deploymentManifestDigest": "sha256:f5ced711a3c22b4a8458be62bef4c75e6572774699a9c0419d7125a8f02b4713"
+        }
+      ]
+    },
+    "rollback": {
+      "passed": true,
+      "preflight": {
+        "direction": "rollback",
+        "profile": "cpuOnly",
+        "provider": "mltk",
+        "approvalSHA256": "216f007dadc715e1dcac97495fcf6b5efd01977f2ca3b2f32f81e59bf5eb5755",
+        "fromVersion": "smoke-target-20260917",
+        "fromCandidateSHA256": "bd469e7d5676a44ada34405344b2a04c035ff3a536ac465beb298f7804591b71",
+        "fromLogLevel": "warning",
+        "toVersion": "v2.0.0",
+        "toCandidateSHA256": "38f08fd8ba8c3a5b85be2be2e555402f78d4d07b9ed5e5757249c35faf6632f1",
+        "toLogLevel": "info",
+        "verifiedManifestDigests": {
+          "baseline": "sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219",
+          "carrier": "sha256:d73301133cf67ce561bd04b52a5f7947134cad955c18bba1ab2ea0537c0319f5",
+          "schema": "sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987",
+          "slim": "sha256:f4ea9e5f9e9a8f2d09e3349a5cb5a462661793b69816bd9f2e1d45eececf8710",
+          "target": "sha256:f5ced711a3c22b4a8458be62bef4c75e6572774699a9c0419d7125a8f02b4713"
+        }
+      },
+      "observations": [
+        {
+          "deploymentGeneration": 3,
+          "ready": {
+            "observedGeneration": 3,
+            "reason": "RolloutPending",
+            "status": "False"
+          },
+          "runtimeGeneration": 3,
+          "runtimeVersion": "v2.0.0",
+          "deploymentManifestDigest": "sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219"
+        },
+        {
+          "deploymentGeneration": 3,
+          "ready": {
+            "observedGeneration": 3,
+            "reason": "Available",
+            "status": "True"
+          },
+          "runtimeGeneration": 3,
+          "runtimeVersion": "v2.0.0",
+          "deploymentManifestDigest": "sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219"
+        }
+      ]
+    }
+  },
+  "continuityChecks": {
+    "runtimeServiceUIDAndClusterIPRetained": true,
+    "checkpointSecretReferencesUIDAndResourceVersionRetained": true,
+    "postgresServiceRetained": true,
+    "postgresDeploymentRetained": true,
+    "postgresPersistentClaimStillBoundAndRetained": true,
+    "postgresDatabaseIdentityRetained": true,
+    "fixedSchemaJobAndSuccessRetained": true,
+    "hpaRetained": true,
+    "unrelatedFixturePodsRetained": true,
+    "runtimeDeploymentUIDRetained": true,
+    "runtimePodReplacedEachDirection": true,
+    "baselineTemplateRestored": true,
+    "candidatePodDigestsVerified": true,
+    "fixedCarrierImportedEachPhase": true,
+    "syntheticSQLMarkerReadEachPhase": true
+  },
+  "cleanupChecks": {
+    "fixtureCleanupPassed": true,
+    "originalCRDAndWebhookConfigurationRestored": true,
+    "fixtureResourcesAbsent": true,
+    "installerScratchRemoved": true,
+    "temporaryTunnelRuleRemoved": true,
+    "allOriginalRulesUnchanged": true
+  },
+  "limits": [
+    "The selected target is a development test-wrapper image.",
+    "SLIM was digest-verified in preflight and had no deployed product instance in this fixture.",
+    "Product model calls, checkpoint resume, and the six OS qualification cells were outside this smoke."
+  ]
+}

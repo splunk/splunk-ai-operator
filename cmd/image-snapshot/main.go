@@ -6,6 +6,7 @@
 //	image-snapshot verify    --store DIR --id ID --profile cpuOnly|fullfeature ...
 //	image-snapshot compare   --store DIR --id ID --profile ... ...
 //	image-snapshot refresh   --store DIR --previous ID --id ID ...
+//	image-snapshot preflight-transition --direction upgrade|rollback ...
 //	image-snapshot install-config --store DIR --id ID --profile cpuOnly|fullfeature [--candidate FILE]
 //
 // It reads registry credentials only from the local Docker configuration, never
@@ -45,6 +46,7 @@ commands:
   verify      preflight: check the mirror against a stored snapshot for one profile
   compare     check the images an install will use against a stored snapshot
   refresh     derive a new snapshot from a stored one, redoing only what changed
+  preflight-transition  verify an approved AgentRuntime change and emit the platform patch
   install-config  print the installer images: settings for one profile that use the
               snapshot's digest-pinned mirror references
 
@@ -68,6 +70,8 @@ func run(args []string, stdout, stderr io.Writer, newRegistry registryFactory) i
 		err = cmdCompare(args[1:], stdout, stderr)
 	case "refresh":
 		err = cmdRefresh(ctx, args[1:], stdout, stderr, newRegistry)
+	case "preflight-transition":
+		err = cmdPreflightTransition(ctx, args[1:], stdout, stderr, newRegistry)
 	case "install-config":
 		err = cmdInstallConfig(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
