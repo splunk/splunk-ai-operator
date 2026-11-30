@@ -3,6 +3,7 @@ package ai_platform
 import (
 	"context"
 	"fmt"
+	"os"
 
 	aiApi "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/splunk/splunk-ai-operator/pkg/ai/features/common"
@@ -28,10 +29,11 @@ import (
 // API used by SAIA, SLIM and the optional Ingress, and the metrics ports are
 // read-only Prometheus endpoints.
 const (
-	// kubeRayNamespace is the namespace of the KubeRay operator in every AI
-	// Pod installer. KubeRay must reach the Ray dashboard to manage the
-	// RayService.
-	kubeRayNamespace = "ray-system"
+	// KubeRay must reach the Ray dashboard to manage the RayService. The
+	// cluster-setup installers put KubeRay in ray-system. The Helm chart
+	// installs it in the release namespace and sets kubeRayNamespaceEnv.
+	defaultKubeRayNamespace = "ray-system"
+	kubeRayNamespaceEnv     = "KUBERAY_OPERATOR_NAMESPACE"
 	// kubeRayOperatorPodName is the app.kubernetes.io/name label of the
 	// KubeRay operator pod (upstream kuberay-operator Helm chart).
 	kubeRayOperatorPodName = "kuberay-operator"
@@ -62,6 +64,14 @@ func weaviateNetworkPolicyName(p *aiApi.AIPlatform) string {
 	return p.Name + "-weaviate-trusted-access"
 }
 
+// kubeRayNamespace returns the namespace of the KubeRay operator.
+func kubeRayNamespace() string {
+	if ns := os.Getenv(kubeRayNamespaceEnv); ns != "" {
+		return ns
+	}
+	return defaultKubeRayNamespace
+}
+
 func tcpPort(port int32) networkingv1.NetworkPolicyPort {
 	proto := corev1.ProtocolTCP
 	p := intstr.FromInt32(port)
@@ -88,7 +98,7 @@ func buildRayNetworkPolicySpec() networkingv1.NetworkPolicySpec {
 				// every few seconds). No other pod may use port 8265.
 				From: []networkingv1.NetworkPolicyPeer{{
 					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
-						"kubernetes.io/metadata.name": kubeRayNamespace,
+						"kubernetes.io/metadata.name": kubeRayNamespace(),
 					}},
 					PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
 						"app.kubernetes.io/name": kubeRayOperatorPodName,

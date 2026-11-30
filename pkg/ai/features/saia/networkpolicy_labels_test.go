@@ -9,6 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -64,4 +67,58 @@ func Test_vectorDBClientLabel_onlyOnWeaviateClients(t *testing.T) {
 		types.NamespacedName{Name: "test-vector-db-setup-posthook", Namespace: "default"}, job))
 	assert.Equal(t, "true", job.Spec.Template.Labels[common.VectorDBClientLabel],
 		"the schema setup Job writes to Weaviate")
+}
+
+// A schema Job made before the upgrade has no client label, so the Weaviate
+// NetworkPolicy blocks its pods. If the Job did not complete, the operator
+// replaces it with a labelled Job. A completed Job is kept.
+func Test_reconcilePostInstallHook_replacesUnlabeledJob(t *testing.T) {
+	t.Setenv("RELATED_IMAGE_POST_INSTALL_HOOK", "dummy-hook-image:latest")
+	jobKey := types.NamespacedName{Name: "test-vector-db-setup-posthook", Namespace: "default"}
+
+	for _, tc := range []struct {
+		name       string
+		conditions []batchv1.JobCondition
+		replaced   bool
+	}{
+		{name: "running", replaced: true},
+		{name: "failed", replaced: true, conditions: []batchv1.JobCondition{
+			{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}},
+		{name: "complete", replaced: false, conditions: []batchv1.JobCondition{
+			{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			scheme := buildFullTestScheme(t)
+			require.NoError(t, batchv1.AddToScheme(scheme))
+			ai := newTestAIService()
+			ai.Status.SchemaJobId = jobKey.Name
+			oldJob := &batchv1.Job{
+				ObjectMeta: metav1.ObjectMeta{Name: jobKey.Name, Namespace: jobKey.Namespace},
+				Status:     batchv1.JobStatus{Conditions: tc.conditions},
+			}
+			fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(ai, oldJob).Build()
+			r := &SaiaReconciler{Client: fakeClient, Scheme: scheme, Recorder: record.NewFakeRecorder(10)}
+			ctx := context.Background()
+
+			err := r.reconcilePostInstallHook(ctx, ai)
+			if !tc.replaced {
+				require.NoError(t, err)
+				assert.Equal(t, jobKey.Name, ai.Status.SchemaJobId)
+				require.NoError(t, fakeClient.Get(ctx, jobKey, &batchv1.Job{}))
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "without Weaviate client label")
+			assert.Empty(t, ai.Status.SchemaJobId)
+			assert.True(t, apierrors.IsNotFound(fakeClient.Get(ctx, jobKey, &batchv1.Job{})))
+
+			// The next reconcile makes the Job again, with the label.
+			err = r.reconcilePostInstallHook(ctx, ai)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "created Job")
+			newJob := &batchv1.Job{}
+			require.NoError(t, fakeClient.Get(ctx, jobKey, newJob))
+			assert.Equal(t, "true", newJob.Spec.Template.Labels[common.VectorDBClientLabel])
+		})
+	}
 }

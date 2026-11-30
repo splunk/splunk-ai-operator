@@ -49,6 +49,7 @@ func portNumbers(ports []networkingv1.NetworkPolicyPort) []int32 {
 }
 
 func TestReconcileNetworkPolicies_RayPolicy(t *testing.T) {
+	t.Setenv(kubeRayNamespaceEnv, "") // default: cluster-setup installers
 	p := newNetworkPolicyTestPlatform()
 	r := newNetworkPolicyTestReconciler(t, p)
 
@@ -90,6 +91,21 @@ func TestReconcileNetworkPolicies_RayPolicy(t *testing.T) {
 	require.Len(t, np.OwnerReferences, 1)
 	assert.Equal(t, "test-platform", np.OwnerReferences[0].Name)
 	assert.Equal(t, "splunk-ai-operator", np.Labels["app.kubernetes.io/managed-by"])
+}
+
+// The Helm chart installs KubeRay in the release namespace and sets
+// KUBERAY_OPERATOR_NAMESPACE to it.
+func TestReconcileNetworkPolicies_KubeRayNamespaceFromEnv(t *testing.T) {
+	t.Setenv(kubeRayNamespaceEnv, "splunk-ai-operator-system")
+	p := newNetworkPolicyTestPlatform()
+	r := newNetworkPolicyTestReconciler(t, p)
+
+	require.NoError(t, r.ReconcileNetworkPolicies(context.Background(), p))
+
+	dash := getNetworkPolicy(t, r, "test-platform-ray-trusted-access").Spec.Ingress[1]
+	assert.Equal(t, []int32{8265}, portNumbers(dash.Ports))
+	assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "splunk-ai-operator-system"},
+		dash.From[0].NamespaceSelector.MatchLabels)
 }
 
 func TestReconcileNetworkPolicies_WeaviatePolicy(t *testing.T) {

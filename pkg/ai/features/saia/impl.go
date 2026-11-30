@@ -646,6 +646,19 @@ func (r *SaiaReconciler) reconcilePostInstallHook(
 				if c.Type == batchv1.JobComplete && c.Status == corev1.ConditionTrue {
 					return nil
 				}
+			}
+			// A Job from an operator version before the Weaviate
+			// NetworkPolicy has no client label, so its pods cannot reach
+			// Weaviate. The pod template is immutable: replace the Job.
+			if job.Spec.Template.Labels[common.VectorDBClientLabel] != "true" {
+				err := r.Delete(ctx, job, client.PropagationPolicy(metav1.DeletePropagationBackground))
+				if err != nil && !apierrors.IsNotFound(err) {
+					return fmt.Errorf("deleting Job %q without Weaviate client label: %w", job.Name, err)
+				}
+				ai.Status.SchemaJobId = ""
+				return fmt.Errorf("deleted Job %q without Weaviate client label, recreating", job.Name)
+			}
+			for _, c := range job.Status.Conditions {
 				if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue {
 					r.Recorder.Event(ai, corev1.EventTypeWarning, "InvalidSpec", fmt.Sprintf("Job %q failed", job.Name))
 					return fmt.Errorf("job %q failed", job.Name)
