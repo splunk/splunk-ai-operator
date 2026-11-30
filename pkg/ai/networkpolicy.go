@@ -3,18 +3,14 @@ package ai_platform
 import (
 	"context"
 	"fmt"
-	"os"
-	"strings"
 
 	aiApi "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/splunk/splunk-ai-operator/pkg/ai/features/common"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
-	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // NetworkPolicies for the AIPlatform's trusted-access endpoints (PSB
@@ -32,13 +28,10 @@ import (
 // API used by SAIA, SLIM and the optional Ingress, and the metrics ports are
 // read-only Prometheus endpoints.
 const (
-	// DisableNetworkPoliciesEnv turns the policies off (value "true"). The
-	// operator then deletes the policies it created earlier.
-	DisableNetworkPoliciesEnv = "DISABLE_AI_NETWORK_POLICIES"
-	// KubeRayNamespaceEnv overrides the namespace of the KubeRay operator,
-	// which must reach the Ray dashboard to manage the RayService.
-	KubeRayNamespaceEnv     = "KUBERAY_OPERATOR_NAMESPACE"
-	defaultKubeRayNamespace = "ray-system"
+	// kubeRayNamespace is the namespace of the KubeRay operator in every AI
+	// Pod installer. KubeRay must reach the Ray dashboard to manage the
+	// RayService.
+	kubeRayNamespace = "ray-system"
 	// kubeRayOperatorPodName is the app.kubernetes.io/name label of the
 	// KubeRay operator pod (upstream kuberay-operator Helm chart).
 	kubeRayOperatorPodName = "kuberay-operator"
@@ -69,17 +62,6 @@ func weaviateNetworkPolicyName(p *aiApi.AIPlatform) string {
 	return p.Name + "-weaviate-trusted-access"
 }
 
-func networkPoliciesDisabled() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv(DisableNetworkPoliciesEnv)), "true")
-}
-
-func kubeRayNamespace() string {
-	if ns := strings.TrimSpace(os.Getenv(KubeRayNamespaceEnv)); ns != "" {
-		return ns
-	}
-	return defaultKubeRayNamespace
-}
-
 func tcpPort(port int32) networkingv1.NetworkPolicyPort {
 	proto := corev1.ProtocolTCP
 	p := intstr.FromInt32(port)
@@ -87,7 +69,7 @@ func tcpPort(port int32) networkingv1.NetworkPolicyPort {
 }
 
 // buildRayNetworkPolicySpec returns the ingress rules for all Ray pods.
-func buildRayNetworkPolicySpec(kubeRayNS string) networkingv1.NetworkPolicySpec {
+func buildRayNetworkPolicySpec() networkingv1.NetworkPolicySpec {
 	return networkingv1.NetworkPolicySpec{
 		PodSelector: metav1.LabelSelector{MatchLabels: rayNodeLabels},
 		PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
@@ -106,7 +88,7 @@ func buildRayNetworkPolicySpec(kubeRayNS string) networkingv1.NetworkPolicySpec 
 				// every few seconds). No other pod may use port 8265.
 				From: []networkingv1.NetworkPolicyPeer{{
 					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
-						"kubernetes.io/metadata.name": kubeRayNS,
+						"kubernetes.io/metadata.name": kubeRayNamespace,
 					}},
 					PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
 						"app.kubernetes.io/name": kubeRayOperatorPodName,
@@ -152,21 +134,9 @@ func buildWeaviateNetworkPolicySpec(p *aiApi.AIPlatform) networkingv1.NetworkPol
 // ReconcileNetworkPolicies creates or updates the NetworkPolicies that limit
 // network access to the Ray and Weaviate trusted-access endpoints.
 func (r *AIPlatformReconciler) ReconcileNetworkPolicies(ctx context.Context, p *aiApi.AIPlatform) error {
-	logger := log.FromContext(ctx)
 	policies := map[string]networkingv1.NetworkPolicySpec{
-		rayNetworkPolicyName(p):      buildRayNetworkPolicySpec(kubeRayNamespace()),
+		rayNetworkPolicyName(p):      buildRayNetworkPolicySpec(),
 		weaviateNetworkPolicyName(p): buildWeaviateNetworkPolicySpec(p),
-	}
-
-	if networkPoliciesDisabled() {
-		for name := range policies {
-			np := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: p.Namespace}}
-			if err := r.Client.Delete(ctx, np); err != nil && !apierrors.IsNotFound(err) {
-				return fmt.Errorf("delete NetworkPolicy %s: %w", name, err)
-			}
-		}
-		logger.Info("AI Pod NetworkPolicies are disabled", "env", DisableNetworkPoliciesEnv)
-		return nil
 	}
 
 	for name, spec := range policies {

@@ -9,7 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	networkingv1 "k8s.io/api/networking/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -50,8 +49,6 @@ func portNumbers(ports []networkingv1.NetworkPolicyPort) []int32 {
 }
 
 func TestReconcileNetworkPolicies_RayPolicy(t *testing.T) {
-	t.Setenv(DisableNetworkPoliciesEnv, "")
-	t.Setenv(KubeRayNamespaceEnv, "")
 	p := newNetworkPolicyTestPlatform()
 	r := newNetworkPolicyTestReconciler(t, p)
 
@@ -95,20 +92,7 @@ func TestReconcileNetworkPolicies_RayPolicy(t *testing.T) {
 	assert.Equal(t, "splunk-ai-operator", np.Labels["app.kubernetes.io/managed-by"])
 }
 
-func TestReconcileNetworkPolicies_KubeRayNamespaceOverride(t *testing.T) {
-	t.Setenv(DisableNetworkPoliciesEnv, "")
-	t.Setenv(KubeRayNamespaceEnv, "kuberay")
-	p := newNetworkPolicyTestPlatform()
-	r := newNetworkPolicyTestReconciler(t, p)
-
-	require.NoError(t, r.ReconcileNetworkPolicies(context.Background(), p))
-
-	np := getNetworkPolicy(t, r, "test-platform-ray-trusted-access")
-	assert.Equal(t, "kuberay", np.Spec.Ingress[1].From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
-}
-
 func TestReconcileNetworkPolicies_WeaviatePolicy(t *testing.T) {
-	t.Setenv(DisableNetworkPoliciesEnv, "")
 	p := newNetworkPolicyTestPlatform()
 	r := newNetworkPolicyTestReconciler(t, p)
 
@@ -126,7 +110,6 @@ func TestReconcileNetworkPolicies_WeaviatePolicy(t *testing.T) {
 }
 
 func TestReconcileNetworkPolicies_RestoresDrift(t *testing.T) {
-	t.Setenv(DisableNetworkPoliciesEnv, "")
 	p := newNetworkPolicyTestPlatform()
 	r := newNetworkPolicyTestReconciler(t, p)
 	ctx := context.Background()
@@ -140,23 +123,4 @@ func TestReconcileNetworkPolicies_RestoresDrift(t *testing.T) {
 	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
 	np = getNetworkPolicy(t, r, "test-platform-weaviate-trusted-access")
 	require.Len(t, np.Spec.Ingress[0].From, 1, "a hand-made open rule must be replaced")
-}
-
-func TestReconcileNetworkPolicies_DisabledDeletesPolicies(t *testing.T) {
-	p := newNetworkPolicyTestPlatform()
-	r := newNetworkPolicyTestReconciler(t, p)
-	ctx := context.Background()
-
-	t.Setenv(DisableNetworkPoliciesEnv, "")
-	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
-
-	t.Setenv(DisableNetworkPoliciesEnv, "TRUE")
-	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
-	for _, name := range []string{"test-platform-ray-trusted-access", "test-platform-weaviate-trusted-access"} {
-		err := r.Get(ctx, types.NamespacedName{Namespace: "ai-pod", Name: name}, &networkingv1.NetworkPolicy{})
-		assert.True(t, apierrors.IsNotFound(err), "%s must be deleted when policies are disabled", name)
-	}
-
-	// A second disabled pass with nothing to delete must not fail.
-	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
 }
