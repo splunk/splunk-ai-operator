@@ -30,6 +30,8 @@ const (
 	disruptionBudgetSuffix   = "agentruntime-pdb"
 )
 
+var errRuntimeFeatureRemoved = errors.New("the owning AIPlatform removed this AgentRuntime feature")
+
 // ManagedResourceNames returns the names reserved for the AIService during an upgrade.
 func ManagedResourceNames(aiServiceName string) (runtimePolicy, schemaPolicy, budget string) {
 	return dnsLabelName(aiServiceName, runtimePolicySuffix), dnsLabelName(aiServiceName, schemaPolicySuffix), dnsLabelName(aiServiceName, disruptionBudgetSuffix)
@@ -132,12 +134,18 @@ func (r *AgentRuntimeReconciler) resolveNetworkPolicy(ctx context.Context, ai *a
 		}
 		// The staged allowlist on the parent takes effect before the generated
 		// AIService is refreshed. Its old copy may grant access since removed.
-		config = nil
+		found := false
 		for _, feature := range platform.Spec.Features {
 			if feature.Name == ai.Spec.Feature.Name && feature.Provider == ai.Spec.Feature.Provider {
 				config = feature.NetworkPolicy
+				found = true
 				break
 			}
+		}
+		if !found {
+			// The platform controller prunes this child. The parent update can
+			// reach this handler before the child has a deletion timestamp.
+			return nil, nil, errRuntimeFeatureRemoved
 		}
 	}
 	path := field.NewPath("spec", "features", "networkPolicy")

@@ -149,15 +149,19 @@ var _ = Describe("AIService Webhook", func() {
 				errs := validator.validateSplunkConfigurationForService(splunkConfig, fldPath)
 				Expect(errs).To(BeEmpty(), "empty Splunk config must be admitted (Splunk optional)")
 			})
+		})
 
-			It("should still require secretRef when endpoint is set (partial config)", func() {
+		Describe("Splunk issuer validation", func() {
+			fldPath := field.NewPath("spec").Child("splunkConfiguration")
+
+			It("should accept an endpoint and CA reference without a HEC secret", func() {
 				splunkConfig := &aiv1.SplunkConfigurationSpec{
-					Endpoint:     "http://splunk:8088",
+					Endpoint:     "https://splunk:8089",
+					CACertRef:    &corev1.LocalObjectReference{Name: "splunk-issuer-ca"},
 					SecretSource: aiv1.SecretSourceKubernetes,
 				}
-				errs := validator.validateSplunkConfigurationForService(splunkConfig, fldPath)
-				e := findErr(errs, "secretRef")
-				Expect(e).NotTo(BeNil(), "endpoint without secretRef must still error")
+
+				Expect(validator.validateSplunkConfigurationForService(splunkConfig, fldPath)).To(BeEmpty())
 			})
 		})
 

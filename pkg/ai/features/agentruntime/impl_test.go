@@ -223,7 +223,10 @@ func TestAgentRuntimeReconciler_BuildsDeploymentServiceAndHPA(t *testing.T) {
 	container := deployment.Spec.Template.Spec.Containers[0]
 	assert.Equal(t, "docker.io/splunk/agent-runtime:test", container.Image)
 	assert.Equal(t, map[string]string{"splunk.ai/workload-type": "cpu"}, deployment.Spec.Template.Spec.NodeSelector)
-	assertEnv(t, container.Env, "AGENT_MODULE", "agentcore_operations.loader:MLTKAgentLoader")
+	assertEnv(t, container.Env, "AGENT_LOADERS", `{"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}`)
+	for _, entry := range container.Env {
+		assert.NotEqual(t, "AGENT_MODULE", entry.Name)
+	}
 	assertEnv(t, container.Env, "PYTHONPATH", sharedPackagesPath)
 	assertEnv(t, container.Env, "PLATFORM_URL", "http://ray-head.default.svc.cluster.local:8000")
 	assertEnv(t, container.Env, "VECTOR_DB_URL", "weaviate.default.svc.cluster.local")

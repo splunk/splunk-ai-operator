@@ -84,11 +84,21 @@ can still declare other approved destinations under `runtimeEgress`.
    in its AIPlatform and on every standalone AgentRuntime AIService. Use the
    AIPlatform as the source for its generated children. Include matching values
    in the installer or Helm configuration that manages those resources.
-3. Upgrade the operator and its permissions. The k0s installer checks the saved
-   allowlists, schemas and ownership on the selected cluster before staging
-   models or changing workloads. Helm checks the same prerequisites in its
-   pre-upgrade Job. Complete those checks before a direct manifest upgrade.
-4. Verify the two managed policies and budget, completed schema setup, runtime
+3. Stage [SLIM issuer trust](managed-route.md#configure-issuer-trust) for every
+   `cpuOnly` or `fullfeature` platform with a managed SLIM-to-Runtime route,
+   including any retained SLIM service that previously managed that route.
+   Save `spec.splunkConfiguration.caCertRef.name` on the AIPlatform for its
+   generated SLIM service. Verify that the referenced Secret already exists
+   in the SLIM namespace and that its `ca.crt` contains currently valid PEM CA
+   certificates that verify the configured Splunk issuer.
+4. Run the upgrade preflight before swapping the operator. The k0s installer
+   checks the saved allowlists, schemas, ownership and SLIM CA references
+   before staging models or changing workloads. Helm runs the equivalent
+   check in its pre-upgrade Job. For a direct manifest upgrade, run the new
+   operator binary with `--check-agentruntime-upgrade` against the target cluster
+   and require a successful exit before applying the Deployment. The automatic
+   checks validate the saved Secret name. Step 3 verifies the CA bundle.
+5. Verify the two managed policies and budget, completed schema setup, runtime
    readiness, and the expected connections. The operator applies a temporary
    policy to unfinished legacy schema Jobs with verified Kubernetes Job UID
    selectors. If a legacy Job lacks a verified selector and reports
@@ -96,6 +106,8 @@ can still declare other approved destinations under `runtimeEgress`.
    or invalid allowlist on an older resource yields `InvalidNetworkPolicy`
    and deny-only managed rules until valid input is supplied. A temporary read
    failure leaves the current rules applied while reconciliation retries.
+   For the managed SLIM route, also verify SLIM is serving, reports
+   `AgentRouteAvailable=True`, and completes a request through AgentRuntime.
 
 Apply updates to the feature configuration to add or remove permitted flows.
 The operator replaces the owned policy specifications with the declared rules.

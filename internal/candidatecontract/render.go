@@ -262,11 +262,16 @@ func (s *Snapshot) Check(m *Manifest) error {
 		return fieldError("render.runtime.envFrom")
 	}
 	env := envMap(runtimeContainer)
-	if env["AGENT_MODULE"] != m.Spec.Components["launchpadCarrier"].AgentModule || env["PYTHONPATH"] != "/shared-packages" {
+	carrier := m.Spec.Components["launchpadCarrier"]
+	if env["PYTHONPATH"] != "/shared-packages" {
 		return fieldError("render.runtime.env")
 	}
-	if _, exists := env["AGENT_LOADERS"]; exists {
-		return fieldError("render.runtime.env.AGENT_LOADERS")
+	if carrier.Provider == "mltk" {
+		if !matchesCarrierLoaders(env["AGENT_LOADERS"], carrier) {
+			return fieldError("render.runtime.env.AGENT_LOADERS")
+		}
+	} else if env["AGENT_MODULE"] != carrier.AgentModule {
+		return fieldError("render.runtime.env.AGENT_MODULE")
 	}
 	for key := range env {
 		if strings.HasPrefix(key, "PG_") || key == "DATABASE_URL" {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/tools/record"
@@ -112,29 +113,50 @@ func TestValidate_ResolverSelection(t *testing.T) {
 
 	tests := []struct {
 		name         string
+		profile      aiApi.AIPlatformProfile
+		otel         bool
 		secretSource aiApi.SecretSourceType
+		secretRef    corev1.SecretReference
 		expectVault  bool
 		expectK8s    bool
+		wantError    string
 	}{
-		{"Vault resolver", aiApi.SecretSourceVault, true, false},
-		{"Kubernetes resolver", aiApi.SecretSourceKubernetes, false, true},
-		{"Default empty → Kubernetes resolver", "", false, true},
+		{name: "Vault resolver", otel: true, secretSource: aiApi.SecretSourceVault, expectVault: true},
+		{name: "Kubernetes resolver", otel: true, secretSource: aiApi.SecretSourceKubernetes, expectK8s: true},
+		{name: "Default source uses Kubernetes", otel: true, expectK8s: true},
+		{name: "Fullfeature issuer without telemetry", profile: aiApi.AIPlatformProfileFullFeature, secretSource: aiApi.SecretSourceVault},
+		{
+			name:      "CPU-only issuer with an unused cross-namespace HEC reference",
+			profile:   aiApi.AIPlatformProfileCPUOnly,
+			secretRef: corev1.SecretReference{Namespace: "telemetry", Name: "splunk-hec"},
+		},
+		{
+			name:      "OTel collector cannot use a cross-namespace HEC reference",
+			otel:      true,
+			secretRef: corev1.SecretReference{Namespace: "telemetry", Name: "splunk-hec"},
+			wantError: "secretRef.namespace must match the AIPlatform namespace",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			p := &aiApi.AIPlatform{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "workload"},
 				Spec: aiApi.AIPlatformSpec{
+					Profile:       tt.profile,
+					Sidecars:      aiApi.SidecarSpec{Otel: tt.otel},
 					ObjectStorage: aiApi.ObjectStorageSpec{Path: "/data"},
 					SplunkConfiguration: aiApi.SplunkConfigurationSpec{
 						// Endpoint set so we exercise the enrich path (resolver
 						// selection), not the empty-config skip branch.
 						Endpoint:     "https://splunk:8088",
 						SecretSource: tt.secretSource,
+						SecretRef:    tt.secretRef,
 					},
 				},
 			}
 
+			called := false
 			patchValidateAndEnrich(func(
 				ctx context.Context,
 				c client.Client,
@@ -142,21 +164,26 @@ func TestValidate_ResolverSelection(t *testing.T) {
 				config *aiApi.SplunkConfigurationSpec,
 				resolver splunkutils.SplunkSecretResolver,
 			) error {
+				called = true
 				_, isVault := resolver.(*splunkutils.VaultFileResolver)
 				_, isK8s := resolver.(*splunkutils.KubernetesSecretResolver)
-
-				if tt.expectVault {
-					assert.True(t, isVault, "expected Vault resolver for SecretSource=%s", tt.secretSource)
-				}
-				if tt.expectK8s {
-					assert.True(t, isK8s, "expected Kubernetes resolver for SecretSource=%s", tt.secretSource)
+				assert.Equal(t, tt.expectVault, isVault)
+				assert.Equal(t, tt.expectK8s, isK8s)
+				if !tt.otel {
+					assert.Nil(t, resolver, "issuer resolution must not resolve HEC credentials when telemetry is disabled")
 				}
 				return nil
 			})
 			defer restoreValidateAndEnrich()
 
 			err := r.validate(context.Background(), p)
-			assert.NoError(t, err)
+			if tt.wantError != "" {
+				require.ErrorContains(t, err, tt.wantError)
+				assert.False(t, called, "platform must reject the reference before resolving HEC credentials")
+				return
+			}
+			require.NoError(t, err)
+			assert.True(t, called, "configured issuer must still be processed")
 		})
 	}
 }

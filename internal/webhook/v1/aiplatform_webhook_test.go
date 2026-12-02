@@ -146,14 +146,56 @@ var _ = Describe("AIPlatform Webhook", func() {
 				Expect(errs).To(BeEmpty(), "empty Splunk config must be admitted (Splunk optional)")
 			})
 
-			It("should still require secretRef when endpoint is set (partial config)", func() {
+			It("should accept a Vault source without secretRef when OpenTelemetry is disabled", func() {
 				splunkConfig := &aiv1.SplunkConfigurationSpec{
-					Endpoint:     "http://splunk:8088",
+					Endpoint:      "https://splunk:8089",
+					SecretSource:  aiv1.SecretSourceVault,
+					VaultFilePath: "/vault/secrets/splunk-hec-token",
+				}
+
+				Expect(validator.validateSplunkConfiguration(splunkConfig, false, fldPath)).To(BeEmpty())
+			})
+
+			DescribeTable("should require a Kubernetes secretRef for the OpenTelemetry collector with Vault",
+				func(splunkConfig aiv1.SplunkConfigurationSpec) {
+					splunkConfig.SecretSource = aiv1.SecretSourceVault
+					splunkConfig.VaultFilePath = "/vault/secrets/splunk-hec-token"
+
+					errs := validator.validateSplunkConfiguration(&splunkConfig, true, fldPath)
+
+					Expect(errs).To(HaveLen(1))
+					Expect(errs[0].Field).To(Equal("spec.splunkConfiguration.secretRef.name"))
+					Expect(errs[0].Type).To(Equal(field.ErrorTypeRequired))
+
+					splunkConfig.SecretRef.Name = "splunk-hec"
+					Expect(validator.validateSplunkConfiguration(&splunkConfig, true, fldPath)).To(BeEmpty())
+				},
+				Entry("with an explicit endpoint", aiv1.SplunkConfigurationSpec{Endpoint: "https://splunk:8089"}),
+				Entry("with a Splunk CR reference", aiv1.SplunkConfigurationSpec{
+					SplunkCustomResourceRef: corev1.ObjectReference{Name: "splunk-standalone"},
+				}),
+			)
+		})
+
+		Describe("Splunk issuer validation", func() {
+			fldPath := field.NewPath("spec").Child("splunkConfiguration")
+
+			It("should accept an endpoint and CA reference without a HEC secret when OpenTelemetry is disabled", func() {
+				splunkConfig := &aiv1.SplunkConfigurationSpec{
+					Endpoint:  "https://splunk:8089",
+					CACertRef: &corev1.LocalObjectReference{Name: "splunk-issuer-ca"},
+				}
+
+				Expect(validator.validateSplunkConfiguration(splunkConfig, false, fldPath)).To(BeEmpty())
+			})
+
+			It("should accept a Kubernetes source using the default HEC secret name when OpenTelemetry is enabled", func() {
+				splunkConfig := &aiv1.SplunkConfigurationSpec{
+					Endpoint:     "https://splunk:8089",
 					SecretSource: aiv1.SecretSourceKubernetes,
 				}
-				errs := validator.validateSplunkConfiguration(splunkConfig, false, fldPath)
-				e := findErr(errs, "secretRef")
-				Expect(e).NotTo(BeNil(), "endpoint without secretRef must still error")
+
+				Expect(validator.validateSplunkConfiguration(splunkConfig, true, fldPath)).To(BeEmpty())
 			})
 		})
 

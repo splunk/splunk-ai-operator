@@ -3,11 +3,11 @@ manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 5
-  updated: "2026-11-18"
+  revision: 6
+  updated: "2026-12-02"
   runtimeVersion: v2.0.0
   contractVersion: v1
-  compatibilityPair: mpr188-initial
+  compatibilityPair: mpr188-fixtures-20261202
   qualification: pending
   # Story-owner review excludes these metadata checks from MPR-188.
   skippedChecks:
@@ -18,14 +18,14 @@ spec:
   components:
     runtimeBase:
       role: Agent Runtime base image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime:202609221052-eae3b33005a5
-      digest: sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219
-      evidence: historical deployment handoff; not a current registry verification
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
+      sourceTag: 202612021050-22c5235f28a8
+      evidence: fixture reference and digest supplied for the December validation
     launchpadCarrier:
       role: Agent Launchpad carrier and MLTK provider image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk:202609221517-f4466f2ccd
-      digest: sha256:d73301133cf67ce561bd04b52a5f7947134cad955c18bba1ab2ea0537c0319f5
-      evidence: historical deployment handoff; not a current registry verification
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
+      sourceTag: 202612021051-80a42569e0
+      evidence: fixture reference and digest supplied for the December validation
       provider: mltk
       agentModule: agentcore_operations.loader:MLTKAgentLoader
     schemaSetup:
@@ -78,9 +78,9 @@ spec:
       httpPort: 8080
       metricsPort: 8088
     loaderSelection:
-      environmentVariable: AGENT_MODULE
-      value: agentcore_operations.loader:MLTKAgentLoader
-      evidence: story owner confirms this is the only required loader selection variable
+      environmentVariable: AGENT_LOADERS
+      value: '{"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}'
+      evidence: SLIM sends agent-builder and existing direct callers use the mltk alias
     schemaEntryPoint:
       baseImage: postgres:16-alpine
       sqlPath: /schema.sql
@@ -153,3 +153,17 @@ spec:
         scope: local contract and operator rendering
         result: passed
         report: docs/agent-runtime/mpr-188-validation.md
+    - revision: 6
+      date: "2026-12-02"
+      change: Select the supplied Runtime and MLTK fixtures by digest and record their loader map.
+      source: Runtime and Launchpad fixtures supplied for the December namespace-scoped validation
+      previousImages:
+        runtimeBase: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime:202609221052-eae3b33005a5
+        launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk:202609221517-f4466f2ccd
+      previousDigests:
+        runtimeBase: sha256:ddedf855e6751625d1eae206793fe3cd14d72c6934609fe2c0641c9a8eae5219
+        launchpadCarrier: sha256:d73301133cf67ce561bd04b52a5f7947134cad955c18bba1ab2ea0537c0319f5
+      validation:
+        scope: local contract, operator rendering, and image inventory for both profiles
+        result: passed
+        report: docs/agent-runtime/candidate-refresh.md#revision-6-validation

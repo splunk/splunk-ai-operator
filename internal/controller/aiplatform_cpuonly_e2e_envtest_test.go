@@ -22,10 +22,12 @@ import (
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
 	aiv1 "github.com/splunk/splunk-ai-operator/api/v1"
+	"github.com/splunk/splunk-ai-operator/pkg/splunkutils"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -83,7 +85,7 @@ func slimIssuerCA() []byte {
 // agentruntime must come up, SLIM pointing at the AgentRuntime Service and
 // neither getting a Ray platform URL.
 var _ = Describe("cpuOnly AIPlatform end to end without KubeRay", func() {
-	It("creates the SLIM and AgentRuntime workloads wired to each other, with no Ray", func() {
+	It("creates the connected SLIM and AgentRuntime workloads without Ray or Splunk telemetry credentials", func() {
 		waitForAPIAbsent("ray.io/v1") // KubeRay must really be absent, whatever spec ran before
 		for k, v := range map[string]string{
 			"RELATED_IMAGE_SLIM_API":                     "docker.io/splunk/slim:test",
@@ -136,7 +138,14 @@ var _ = Describe("cpuOnly AIPlatform end to end without KubeRay", func() {
 			started <- mgr.Start(mctx)
 		}()
 
-		ns := "default"
+		name := fmt.Sprintf("e2e-%d", time.Now().UnixNano()%1000000)
+		ns := name
+		hecNamespace := name + "-hec"
+		for _, namespaceName := range []string{ns, hecNamespace} {
+			namespace := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespaceName}}
+			Expect(k8sClient.Create(ctx, namespace)).To(Succeed())
+			DeferCleanup(func() { _ = k8sClient.Delete(ctx, namespace) })
+		}
 		secret := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: "e2e-pg", Namespace: ns},
 			Type:       corev1.SecretTypeOpaque,
@@ -145,7 +154,8 @@ var _ = Describe("cpuOnly AIPlatform end to end without KubeRay", func() {
 		Expect(k8sClient.Create(ctx, secret)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, secret) })
 
-		name := fmt.Sprintf("e2e-%d", time.Now().UnixNano()%1000000)
+		const issuerEndpoint = "https://splunk.example.invalid:8089"
+		hecRef := corev1.SecretReference{Name: "splunk-hec", Namespace: hecNamespace}
 		ca := slimIssuerCA()
 		caSecret := &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: name + "-splunk-ca", Namespace: ns},
@@ -159,8 +169,11 @@ var _ = Describe("cpuOnly AIPlatform end to end without KubeRay", func() {
 				Profile:       aiv1.AIPlatformProfileCPUOnly,
 				ObjectStorage: aiv1.ObjectStorageSpec{Path: "s3://bucket", Region: "us-west-2"},
 				SplunkConfiguration: aiv1.SplunkConfigurationSpec{
-					TrustedIssuers: []string{"https://splunk.example.invalid:8089"},
-					CACertRef:      &corev1.LocalObjectReference{Name: caSecret.Name},
+					Endpoint: issuerEndpoint,
+					// A telemetry Secret reference from an existing configuration can
+					// remain present when this profile uses only the token issuer.
+					SecretRef: hecRef,
+					CACertRef: &corev1.LocalObjectReference{Name: caSecret.Name},
 				},
 				Features: []aiv1.FeatureSpec{
 					{Name: "slim", Version: "1.0.0"},
@@ -204,6 +217,12 @@ var _ = Describe("cpuOnly AIPlatform end to end without KubeRay", func() {
 		Expect(slimEnv).To(HaveKeyWithValue("PLATFORM_URL", ""), "cpuOnly SLIM has no Ray platform URL to derive")
 		Expect(slimEnv).To(HaveKey("AI_TIER_AGENT_RUNTIME_URL"))
 		Expect(slimEnv["AI_TIER_AGENT_RUNTIME_URL"]).To(Equal(fmt.Sprintf("http://%s-agentruntime-mltk-svc.%s.svc.cluster.local:8080", name, ns)))
+		Expect(slimEnv).To(HaveKeyWithValue("SPLUNK_ISSUERS", issuerEndpoint))
+		Eventually(func(g Gomega) {
+			var slimAI aiv1.AIService
+			g.Expect(k8sClient.Get(ctx, slimKey, &slimAI)).To(Succeed())
+			g.Expect(meta.IsStatusConditionTrue(slimAI.Status.Conditions, "IssuerTrustReady")).To(BeTrue())
+		}, 3*time.Second, 50*time.Millisecond).Should(Succeed())
 
 		expectSlimRoute := func(want metav1.ConditionStatus, published, reason string) {
 			Eventually(func(g Gomega) {
@@ -383,6 +402,13 @@ var _ = Describe("cpuOnly AIPlatform end to end without KubeRay", func() {
 		var got aiv1.AIPlatform
 		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(p), &got)).To(Succeed())
 		Expect(got.Status.Profile).To(Equal(aiv1.AIPlatformProfileCPUOnly))
+		for _, namespace := range []string{ns, hecNamespace} {
+			for _, secretName := range []string{hecRef.Name, splunkutils.GetNamespaceScopedSecretName(namespace)} {
+				key := client.ObjectKey{Namespace: namespace, Name: secretName}
+				Expect(apierrors.IsNotFound(k8sClient.Get(ctx, key, &corev1.Secret{}))).To(BeTrue(),
+					"expected cpuOnly reconciliation without a HEC Secret at %s", key)
+			}
+		}
 		Consistently(started, time.Second).ShouldNot(Receive())
 	})
 })

@@ -6,6 +6,7 @@ import (
 
 	aiApi "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -14,60 +15,68 @@ import (
 )
 
 func TestKubernetesSecretResolver_GetHECToken(t *testing.T) {
-	ns := "test-ns"
-	secretName := GetNamespaceScopedSecretName(ns)
+	const ns = "test-ns"
+	const remote = "credentials"
+	const explicitName = "custom-hec"
+	conventionalName := GetNamespaceScopedSecretName(ns)
 	ctx := context.Background()
 
-	// Register scheme
-	scheme := runtime.NewScheme()
-	_ = corev1.AddToScheme(scheme)
+	secret := func(namespace, name, token string) *corev1.Secret {
+		return &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Data:       map[string][]byte{"hec_token": []byte(token)},
+		}
+	}
+	conventional := secret(ns, conventionalName, "conventional-token")
+	local := secret(ns, explicitName, "local-token")
+	other := secret(remote, explicitName, "cross-namespace-token")
+	invalid := other.DeepCopy()
+	invalid.Data = map[string][]byte{"wrong_key": []byte("fixture-value")}
 
 	tests := []struct {
 		name        string
+		ref         corev1.SecretReference
 		objects     []client.Object
 		expectedVal string
 		expectedErr string
 	}{
 		{
-			name: "Secret exists with hec_token",
-			objects: []client.Object{
-				&corev1.Secret{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      secretName,
-						Namespace: ns,
-					},
-					Data: map[string][]byte{
-						"hec_token": []byte("supersecret-token"),
-					},
-				},
-			},
-			expectedVal: "supersecret-token",
-			expectedErr: "",
+			name:        "unnamed reference uses the conventional tenant Secret",
+			objects:     []client.Object{conventional},
+			expectedVal: "conventional-token",
 		},
 		{
-			name:        "Secret not found",
-			objects:     []client.Object{}, // no secret in fake client
-			expectedVal: "",
-			expectedErr: "failed to get namespace-scoped Splunk secret",
+			name:        "named reference defaults to the workload namespace",
+			ref:         corev1.SecretReference{Name: explicitName},
+			objects:     []client.Object{conventional, local, other},
+			expectedVal: "local-token",
 		},
 		{
-			name: "Secret exists but missing hec_token key",
-			objects: []client.Object{
-				&corev1.Secret{
-					ObjectMeta: metav1.ObjectMeta{
-						Name:      secretName,
-						Namespace: ns,
-					},
-					Data: map[string][]byte{
-						"wrong_key": []byte("value"),
-					},
-				},
-			},
-			expectedVal: "",
-			expectedErr: "missing hec_token",
+			name:        "named reference uses its explicit namespace",
+			ref:         corev1.SecretReference{Namespace: remote, Name: explicitName},
+			objects:     []client.Object{conventional, local, other},
+			expectedVal: "cross-namespace-token",
+		},
+		{
+			name:        "missing conventional Secret identifies the resolved name",
+			expectedErr: `failed to get Splunk HEC secret "test-ns/splunk-test-ns-secret"`,
+		},
+		{
+			name:        "missing explicit Secret does not fall back",
+			ref:         corev1.SecretReference{Namespace: remote, Name: explicitName},
+			objects:     []client.Object{conventional, local},
+			expectedErr: `failed to get Splunk HEC secret "credentials/custom-hec"`,
+		},
+		{
+			name:        "explicit Secret missing the token key does not fall back",
+			ref:         corev1.SecretReference{Namespace: remote, Name: explicitName},
+			objects:     []client.Object{conventional, local, invalid},
+			expectedErr: `secret "credentials/custom-hec" missing hec_token`,
 		},
 	}
 
+	scheme := runtime.NewScheme()
+	require.NoError(t, corev1.AddToScheme(scheme))
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// Build fake client with test-specific objects
@@ -78,15 +87,15 @@ func TestKubernetesSecretResolver_GetHECToken(t *testing.T) {
 
 			resolver := &KubernetesSecretResolver{Client: fakeClient}
 
-			cfg := &aiApi.SplunkConfigurationSpec{}
+			cfg := &aiApi.SplunkConfigurationSpec{SecretRef: tt.ref}
 			got, err := resolver.GetHECToken(ctx, ns, cfg)
 
 			if tt.expectedErr == "" {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 				assert.Equal(t, tt.expectedVal, got)
 			} else {
-				assert.Error(t, err)
-				assert.Contains(t, err.Error(), tt.expectedErr)
+				require.ErrorContains(t, err, tt.expectedErr)
+				assert.Empty(t, got)
 			}
 		})
 	}

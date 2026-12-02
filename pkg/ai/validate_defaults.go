@@ -41,8 +41,9 @@ func (r *AIPlatformReconciler) validate(ctx context.Context, p *aiApi.AIPlatform
 		}
 	}
 
-	sc := p.Spec.SplunkConfiguration
+	sc := &p.Spec.SplunkConfiguration
 	if sc.Endpoint == "" &&
+		sc.HECEndpoint == "" &&
 		sc.SplunkCustomResourceRef.Name == "" &&
 		sc.SecretRef.Name == "" &&
 		sc.VaultFilePath == "" {
@@ -52,10 +53,18 @@ func (r *AIPlatformReconciler) validate(ctx context.Context, p *aiApi.AIPlatform
 	}
 
 	var resolver splunkutils.SplunkSecretResolver
-	if p.Spec.SplunkConfiguration.SecretSource == aiApi.SecretSourceVault {
-		resolver = &splunkutils.VaultFileResolver{}
-	} else {
-		resolver = &splunkutils.KubernetesSecretResolver{Client: r.Client}
+	// Resolve the management endpoint for JWT validation regardless of whether
+	// this platform exports telemetry.
+	if p.Spec.Sidecars.Otel {
+		// Kubernetes resolves the collector's Secret key in the pod namespace.
+		if key := splunkutils.HECSecretKey(p.Namespace, sc.SecretRef); key.Namespace != p.Namespace {
+			return fmt.Errorf("splunkConfiguration.secretRef.namespace must match the AIPlatform namespace when sidecars.otel is enabled")
+		}
+		if sc.SecretSource == aiApi.SecretSourceVault {
+			resolver = &splunkutils.VaultFileResolver{}
+		} else {
+			resolver = &splunkutils.KubernetesSecretResolver{Client: r.Client}
+		}
 	}
 
 	return splunkutils.ValidateAndEnrichSplunkConfig(
@@ -63,10 +72,9 @@ func (r *AIPlatformReconciler) validate(ctx context.Context, p *aiApi.AIPlatform
 		r.Client,
 		p.Namespace,
 		p.Spec.ClusterDomain,
-		&p.Spec.SplunkConfiguration,
+		sc,
 		resolver,
 	)
-
 }
 
 func SetImageRegistry(key, defaultValue string) string {

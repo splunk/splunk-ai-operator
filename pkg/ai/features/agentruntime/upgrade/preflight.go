@@ -1,5 +1,5 @@
 // Package upgrade checks whether the installed AgentRuntime resources can be
-// handed to a controller that enforces network policies.
+// handed to a controller that enforces network policies and SLIM issuer trust.
 package upgrade
 
 import (
@@ -7,17 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 
 	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
 	rayoutils "github.com/ray-project/kuberay/ray-operator/controllers/ray/utils"
 	aiv1 "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/splunk/splunk-ai-operator/pkg/ai/features/agentruntime"
+	"github.com/splunk/splunk-ai-operator/pkg/ai/features/slim"
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -97,6 +100,7 @@ func check(ctx context.Context, reader client.Reader) error {
 			}
 		}
 	}
+	problems = append(problems, checkSLIMIssuerCAReferences(platformsByKey, services.Items)...)
 
 	// Check generated names even when an earlier controller has yet to create
 	// the corresponding AIService. Existing customer resources are left alone.
@@ -127,7 +131,7 @@ func check(ctx context.Context, reader client.Reader) error {
 		}
 	}
 	if len(managed) == 0 && len(runtimeServices) == 0 {
-		return nil
+		return errors.Join(problems...)
 	}
 
 	if !hasNetworkPolicySchema(platformCRD, true) || !hasNetworkPolicySchema(serviceCRD, false) {
@@ -149,6 +153,54 @@ func check(ctx context.Context, reader client.Reader) error {
 		}
 	}
 	return errors.Join(problems...)
+}
+
+func checkSLIMIssuerCAReferences(platforms map[client.ObjectKey]*aiv1.AIPlatform, services []aiv1.AIService) []error {
+	platformsNeedingCA := make(map[client.ObjectKey]*aiv1.AIPlatform)
+	for key, platform := range platforms {
+		if platform.Spec.Profile.EnablesManagedAgentRuntimeRoute() &&
+			hasFeature(platform, "slim") && hasFeature(platform, "agentruntime") {
+			platformsNeedingCA[key] = platform
+		}
+	}
+	var problems []error
+	for i := range services {
+		service := &services[i]
+		if service.DeletionTimestamp != nil || service.Spec.Feature.Name != "slim" || !slim.HasManagedRouteStatus(service) {
+			continue
+		}
+		// The saved parent is authoritative for a generated SLIM child,
+		// including when the Runtime feature has already been removed.
+		if owner := metav1.GetControllerOf(service); owner != nil {
+			key := client.ObjectKey{Namespace: service.Namespace, Name: owner.Name}
+			if platform := platforms[key]; platform != nil && controlledByPlatform(service, platform) {
+				if hasFeature(platform, "slim") {
+					platformsNeedingCA[key] = platform
+				}
+				continue
+			}
+		}
+		problems = append(problems, checkIssuerCAReference("AIService", client.ObjectKeyFromObject(service), service.Spec.SplunkConfiguration))
+	}
+	for key, platform := range platformsNeedingCA {
+		problems = append(problems, checkIssuerCAReference("AIPlatform", key, platform.Spec.SplunkConfiguration))
+	}
+	return problems
+}
+
+func hasFeature(platform *aiv1.AIPlatform, name string) bool {
+	return slices.ContainsFunc(platform.Spec.Features, func(feature aiv1.FeatureSpec) bool {
+		return feature.Name == name
+	})
+}
+
+// The release procedure verifies the CA bundle. The Helm hook only needs the
+// saved reference, so it can keep its existing permissions.
+func checkIssuerCAReference(kind string, key client.ObjectKey, config aiv1.SplunkConfigurationSpec) error {
+	if config.CACertRef == nil || len(validation.IsDNS1123Subdomain(config.CACertRef.Name)) != 0 {
+		return fmt.Errorf("%s %s: spec.splunkConfiguration.caCertRef.name must name a Secret in the SLIM namespace for issuer trust", kind, key)
+	}
+	return nil
 }
 
 func controlledByPlatform(service *aiv1.AIService, platform *aiv1.AIPlatform) bool {
