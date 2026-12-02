@@ -223,7 +223,7 @@ func validateContract(in Inputs) error {
 		}
 	}
 
-	if baseline.Spec.ContractVersion != target.Spec.ContractVersion || !reflect.DeepEqual(baseline.Spec.Contract, target.Spec.Contract) {
+	if baseline.Spec.ContractVersion != target.Spec.ContractVersion || !reflect.DeepEqual(baseline.EffectiveContract(), target.EffectiveContract()) {
 		return fmt.Errorf("transition must retain the runtime, schema and endpoint contract")
 	}
 	for _, name := range []string{"launchpadCarrier", "schemaSetup", "slim", "aitk"} {

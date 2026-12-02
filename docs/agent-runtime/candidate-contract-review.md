@@ -13,7 +13,7 @@ This draft combines the two Agent Runtime ERDs, the historical deployment handof
 - Skip image provenance, owners, architectures, and current registry digest checks for all images in MPR-188. Previously recorded historical digests may remain in the manifest; these metadata items are not open requirements for this story.
 - Schema setup comes from `ai/ai-agent-runtime` commit `5a91e680` (full SHA `5a91e68028ebfa9503963a983c967104fb6a8e92`). Its Dockerfile and SQL confirm the `/schema.sql` entry point.
 - The schema setup image is `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e`. All four candidate image references are now recorded.
-- Loader selection requires `AGENT_MODULE=agentcore_operations.loader:MLTKAgentLoader`.
+- The MLTK carrier entry point is `agentcore_operations.loader:MLTKAgentLoader`. The Runtime selects the entry point through `AGENT_LOADERS`.
 - The checkpoint Secret is `mltk-postgres-conn`, type `Opaque`, with the six data keys `DATABASE_URL`, `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, and `PG_DBNAME`. The existing sample matches the supplied contract.
 - The Runtime API prefix is `/system/ai-agent-runtime/v1`, confirmed by the story owner.
 - The PostgreSQL URL and structured fields work directly. No additional PostgreSQL TLS mode or certificate configuration is required.
@@ -31,13 +31,20 @@ This draft combines the two Agent Runtime ERDs, the historical deployment handof
 
 ## Runtime and provider contract
 
-The story owner confirms `provider: mltk` and the following loader selection contract:
+For `provider: mltk`, the operator supplies the loader map derived from the
+carrier entry point.
 
 ```text
-AGENT_MODULE=agentcore_operations.loader:MLTKAgentLoader
+AGENT_LOADERS={"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}
 ```
 
-This is the only environment variable required for loader selection in the selected candidate. The operator already supplies `AGENT_MODULE`; loader selection is resolved. The inspected Launchpad source also contains this loader. The earlier question about `AGENT_LOADERS` and an additional logical agent ID is closed by the story owner's clarification.
+SLIM sends `agent-builder`. The `mltk` alias supports existing direct callers.
+The packaged loader configuration was verified in Runtime
+`202612021050-22c5235f28a8` and the historical Runtime in the inventory above.
+Launchpad `202612021051-80a42569e0` contains the listed carrier entry point.
+An explicit `AGENT_LOADERS` in the feature environment supplies the entire map.
+Previously saved candidate records use `AGENT_MODULE` as the historical name
+for the carrier entry point. New records use the actual Runtime binding.
 
 The two ERDs describe Agent Runtime as a ClusterIP service called by SLIM, with PostgreSQL-backed checkpointing. The newer integration ERD says AITK-to-SLIM-to-Runtime traffic uses the internal service route, app-level JWT/Authorization is not required between SLIM and Runtime, and NetworkPolicy restricts access. It also describes credentials as Kubernetes Secret references and fail-closed behavior when a required Secret is missing or malformed.
 
@@ -110,7 +117,10 @@ The Secret contract and password authentication are resolved. Per story-owner co
 - Missing required Secret/config should fail closed; NetworkPolicy limits ingress/egress; candidate images should be pinned and mirrored by digest/architecture for customer installation.
 - Candidate set is four container images (Runtime base, Launchpad carrier/provider, schema setup, SLIM) plus the AITK Splunk app.
 
-The newer ERD still labels provider and `AGENT_MODULE` as TBD. That statement is superseded by the story owner's explicit `mltk` and loader values, and the inspected Launchpad source corroborates the loader. The ERDs are Draft. Their digest/architecture publication policy belongs to later image mirroring/release qualification; the story owner has excluded those checks from MPR-188.
+The newer ERD records the historical module binding. The packaged Runtime
+configuration and the SLIM request ID establish the loader map above. The ERDs
+are Draft. Digest and architecture publication belong to image mirroring and
+release qualification.
 
 ## Completion and remaining work
 

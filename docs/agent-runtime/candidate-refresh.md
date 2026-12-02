@@ -4,7 +4,13 @@ MPR-188 tracks the integration candidates used by Agent Launchpad. The set conta
 
 The current manifest is [`config/agent-runtime/candidate-manifest.yaml`](../../config/agent-runtime/candidate-manifest.yaml). Its values include historical handoff evidence and the SLIM candidate tag supplied for MPR-188. Story-owner review excludes image provenance, owners, architectures, and current registry digest checks from this story. Previously recorded digests remain historical evidence. Remaining contract fields marked pending must stay visible until resolved.
 
-The reviewed loader selection uses `AGENT_MODULE=agentcore_operations.loader:MLTKAgentLoader`. Schema setup uses `/schema.sql` from `ai/ai-agent-runtime` commit `5a91e680`, applied with the PostgreSQL client tools. The checkpoint Secret is `mltk-postgres-conn`, type `Opaque`, with `DATABASE_URL`, `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, and `PG_DBNAME`; both Runtime and schema setup consume it through `checkpointDbSecretRef`. The matching example is in [`config/samples/ai_v1_aiplatform_agentruntime.yaml`](../../config/samples/ai_v1_aiplatform_agentruntime.yaml).
+For MLTK, record `loaderSelection.environmentVariable: AGENT_LOADERS` and set
+`loaderSelection.value` to the JSON string mapping both `agent-builder` and
+`mltk` to the carrier's `agentModule`. The validator accepts the historical
+`AGENT_MODULE` representation in previously saved candidate records. Both
+representations render the loader map for MLTK.
+
+Schema setup uses `/schema.sql` from `ai/ai-agent-runtime` commit `5a91e680`, applied with the PostgreSQL client tools. The checkpoint Secret is `mltk-postgres-conn`, type `Opaque`, with `DATABASE_URL`, `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, and `PG_DBNAME`; both Runtime and schema setup consume it through `checkpointDbSecretRef`. The matching example is in [`config/samples/ai_v1_aiplatform_agentruntime.yaml`](../../config/samples/ai_v1_aiplatform_agentruntime.yaml).
 
 Runtime's prefix is `/system/ai-agent-runtime/v1`. AITK uses `/tenant/slim-api/v1alpha1/agent/agent_runtime` on SLIM; its source is `ML/mltk/mltk`, branch `pmitra/aitk_app_runtime`. Its package version is `6.2.0`; packaging generates the build number and writes `githash`. The PostgreSQL URL and supplied fields work directly, with no additional TLS mode or certificate configuration.
 

@@ -96,6 +96,32 @@ func TestCPUOnlyPreservesSuppliedPlatformURL(t *testing.T) {
 	require.NoError(t, snapshot.Check(m))
 }
 
+func TestMLTKLoaderMapContractBothProfiles(t *testing.T) {
+	old, matrix := initial(t)
+	current := clone(t, old)
+	current.Spec.Contract.LoaderSelection.EnvironmentVariable = "AGENT_LOADERS"
+	// Reordered keys are equivalent to the canonical Runtime environment.
+	current.Spec.Contract.LoaderSelection.Value = `{"mltk":"agentcore_operations.loader:MLTKAgentLoader","agent-builder":"agentcore_operations.loader:MLTKAgentLoader"}`
+	require.NoError(t, current.Validate())
+	require.Equal(t, old.EffectiveContract(), current.EffectiveContract())
+	for _, profile := range []string{"cpuOnly", "fullfeature"} {
+		t.Run(profile, func(t *testing.T) {
+			snapshot, err := Render(current, profile, matrix)
+			require.NoError(t, err)
+			require.NoError(t, snapshot.Check(current))
+		})
+	}
+
+	for _, invalid := range []string{
+		`{"mltk":"agentcore_operations.loader:MLTKAgentLoader"}`,
+		`{"mltk":"agentcore_operations.loader:MLTKAgentLoader","agent-builder":"wrong.loader:Loader"}`,
+		`invalid JSON`,
+	} {
+		current.Spec.Contract.LoaderSelection.Value = invalid
+		require.ErrorContains(t, current.Validate(), "spec.contract.loaderSelection")
+	}
+}
+
 func TestSavedSyntheticRefreshFixture(t *testing.T) {
 	m, matrix := initial(t)
 	var next Manifest

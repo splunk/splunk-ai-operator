@@ -219,6 +219,67 @@ func TestUpgradePreflightAllowsClusterWithoutAgentRuntime(t *testing.T) {
 	require.NoError(t, check(context.Background(), upgradeTestClient(t)))
 }
 
+func TestUpgradePreflightChecksManagedSLIMIssuerCAReference(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		profile    aiv1.AIPlatformProfile
+		slim       bool
+		runtime    bool
+		wasManaged bool
+		parentCA   string
+		childCA    string
+		wantError  bool
+	}{
+		{name: "cpuOnly without a CA", profile: aiv1.AIPlatformProfileCPUOnly, slim: true, runtime: true, wantError: true},
+		{name: "fullfeature without a CA", profile: aiv1.AIPlatformProfileFullFeature, slim: true, runtime: true, wantError: true},
+		{name: "malformed CA name", profile: aiv1.AIPlatformProfileFullFeature, slim: true, runtime: true, parentCA: "SECRET/canary", wantError: true},
+		{name: "staged reference", profile: aiv1.AIPlatformProfileCPUOnly, slim: true, runtime: true, parentCA: "issuer.ca"},
+		{name: "legacy spelling", profile: aiv1.AIPlatformProfileLegacyFull, slim: true, runtime: true},
+		{name: "omitted profile", slim: true, runtime: true},
+		{name: "runtime without SLIM", profile: aiv1.AIPlatformProfileFullFeature, runtime: true},
+		{name: "SLIM without a runtime", profile: aiv1.AIPlatformProfileFullFeature, slim: true},
+		{name: "previously managed with stale child CA", profile: aiv1.AIPlatformProfileFullFeature, slim: true, wasManaged: true, childCA: "stale", wantError: true},
+		{name: "previously managed with staged parent CA", profile: aiv1.AIPlatformProfileFullFeature, slim: true, wasManaged: true, parentCA: "issuer-ca"},
+		{name: "previously managed child pending prune", profile: aiv1.AIPlatformProfileFullFeature, wasManaged: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			platform, runtimeService := savedRuntime()
+			platform.Spec.Profile = tc.profile
+			objects := []client.Object{platform, stagedCRD(platformCRDName, true), stagedCRD(serviceCRDName, false)}
+			if tc.runtime {
+				objects = append(objects, runtimeService)
+			} else {
+				platform.Spec.Features = nil
+			}
+			if tc.slim {
+				platform.Spec.Features = append(platform.Spec.Features, aiv1.FeatureSpec{Name: "slim"})
+			}
+			if tc.parentCA != "" {
+				platform.Spec.SplunkConfiguration.CACertRef = &corev1.LocalObjectReference{Name: tc.parentCA}
+			}
+			if tc.wasManaged {
+				child := runtimeService.DeepCopy()
+				child.Name = platform.Name + "-slim"
+				child.Spec.Feature = aiv1.FeatureSpec{Name: "slim"}
+				child.Status.Conditions = []metav1.Condition{{Type: "AgentRouteAvailable", Status: metav1.ConditionFalse}}
+				if tc.childCA != "" {
+					child.Spec.SplunkConfiguration.CACertRef = &corev1.LocalObjectReference{Name: tc.childCA}
+				}
+				objects = append(objects, child)
+			}
+			err := check(context.Background(), upgradeTestClient(t, objects...))
+			if tc.wantError {
+				require.ErrorContains(t, err, "AIPlatform "+platform.Namespace+"/"+platform.Name+": spec.splunkConfiguration.caCertRef.name")
+				if tc.parentCA != "" {
+					require.NotContains(t, err.Error(), tc.parentCA)
+				}
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
 func upgradeTestClient(t *testing.T, objects ...client.Object) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
