@@ -113,7 +113,9 @@ The checkpoint records read back unchanged: query them with the application's us
 PostgreSQL client and the checkpoint Secret's credentials. The operator logs no Secret
 value, and no error for the removed AIServices: an AIService whose owning platform is
 gone, or no longer declares its feature, is left to pruning and garbage collection
-without running a stage or writing status (MPR-284 for AgentRuntime, MPR-288 for SLIM).
+without running a stage or writing status (MPR-284 and MPR-288). This includes the short
+window after a platform deleted with background propagation, before garbage collection marks its
+children.
 
 ## Troubleshooting
 
