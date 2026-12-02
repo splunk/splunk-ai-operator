@@ -117,10 +117,13 @@ func Test_validateAIService_defaults(t *testing.T) {
 			AIPlatformRef: corev1.ObjectReference{Name: "plat", Namespace: "ns"},
 			TaskVolume:    aiv1.ObjectStorageSpec{Path: "/data"},
 			V2:            aiv1.SAIAv2Config{Image: "saia-v2:latest"},
+			SplunkConfiguration: aiv1.SplunkConfigurationSpec{
+				Endpoint: "https://splunk:8089",
+			},
 		},
 	}
 
-	// Should succeed and fill defaults
+	// The platform has telemetry disabled, so the issuer works without a HEC Secret.
 	err := r.validateAIService(context.Background(), ai)
 	assert.NoError(t, err)
 	assert.Equal(t, int32(1), ai.Spec.Replicas)

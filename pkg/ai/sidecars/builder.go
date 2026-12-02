@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	aiApi "github.com/splunk/splunk-ai-operator/api/v1"
+	"github.com/splunk/splunk-ai-operator/pkg/splunkutils"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -129,10 +130,14 @@ func (s *Builder) reconcileOpenTelemetryCollector(ctx context.Context, p *aiApi.
 		return nil
 	}
 
-	if sc.SecretRef.Name == "" {
+	if sc.SecretSource == aiApi.SecretSourceVault && sc.SecretRef.Name == "" {
 		return fmt.Errorf("sidecars.otel requires a Kubernetes secretRef; vault-backed telemetry is not yet supported for the OTel collector path")
 	}
 
+	hecSecret := splunkutils.HECSecretKey(p.Namespace, sc.SecretRef)
+	if hecSecret.Namespace != p.Namespace {
+		return fmt.Errorf("the OTel collector requires a Secret in its namespace")
+	}
 	// seed or update the ConfigMap
 	if err := s.reconcileOtelConfigMap(ctx, p); err != nil {
 		return fmt.Errorf("reconcile otel configmap: %w", err)
@@ -164,7 +169,7 @@ func (s *Builder) reconcileOpenTelemetryCollector(ctx context.Context, p *aiApi.
 		"mode":  "sidecar",
 		"image": ResolveImage("RELATED_IMAGE_OTEL_COLLECTOR", s.ai.Spec.Images.OTelImage),
 		"env": []interface{}{
-			map[string]interface{}{"name": "SPLUNK_ACCESS_TOKEN", "valueFrom": map[string]interface{}{"secretKeyRef": map[string]interface{}{"name": s.ai.Spec.SplunkConfiguration.SecretRef.Name, "key": "hec_token"}}},
+			map[string]interface{}{"name": "SPLUNK_ACCESS_TOKEN", "valueFrom": map[string]interface{}{"secretKeyRef": map[string]interface{}{"name": hecSecret.Name, "key": "hec_token"}}},
 			map[string]interface{}{"name": "POD_NAME", "valueFrom": map[string]interface{}{"fieldRef": map[string]interface{}{"fieldPath": "metadata.name"}}},
 			map[string]interface{}{"name": "NAMESPACE", "valueFrom": map[string]interface{}{"fieldRef": map[string]interface{}{"fieldPath": "metadata.namespace"}}},
 			map[string]interface{}{"name": "CLUSTER_NAME", "value": s.ai.Spec.ClusterDomain},
@@ -343,12 +348,12 @@ func updateOtelHECEndpoint(configYAML, hecBase string) (string, error) {
 // renderOtelConf builds the OpenTelemetry Collector config map data.
 func (s *Builder) renderOtelConf(ctx context.Context, cr *aiApi.AIPlatform) map[string]interface{} {
 	secret := &corev1.Secret{}
-	key := types.NamespacedName{Name: cr.Spec.SplunkConfiguration.SecretRef.Name, Namespace: cr.Namespace}
+	key := splunkutils.HECSecretKey(cr.Namespace, cr.Spec.SplunkConfiguration.SecretRef)
 	if err := s.Client.Get(ctx, key, secret); err != nil {
 		return map[string]interface{}{"error": fmt.Sprintf("loading secret %q: %v", key.Name, err)}
 	}
 
-	token, ok := secret.Data["hec_token"]
+	_, ok := secret.Data["hec_token"]
 	if !ok {
 		return map[string]interface{}{"error": "hec_token field not found in secret"}
 	}
@@ -362,8 +367,9 @@ func (s *Builder) renderOtelConf(ctx context.Context, cr *aiApi.AIPlatform) map[
 	if !exists {
 		metricsIndexName = "_metrics"
 	}
+	// The Collector reads its token from the pod's Secret-backed environment.
 	splunkHECExporter := map[string]interface{}{
-		"token":               string(token),
+		"token":               "${env:SPLUNK_ACCESS_TOKEN}",
 		"endpoint":            endpoint,
 		"source":              "otel",
 		"sourcetype":          "otel",

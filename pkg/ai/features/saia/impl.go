@@ -150,6 +150,9 @@ func (r *SaiaReconciler) validateAIService(
 		return fmt.Errorf("either AIPlatformRef.Name or AIPlatformUrl must be set")
 	}
 
+	// Standalone services keep their existing credential validation. A managed
+	// service follows its platform's telemetry setting.
+	validateHEC := true
 	// Fetch and validate AIPlatform if using AIPlatformRef
 	if ai.Spec.AIPlatformRef.Name != "" {
 		aiPlatform, err := r.getAIPlatform(ctx, ai.Spec.AIPlatformRef)
@@ -157,6 +160,7 @@ func (r *SaiaReconciler) validateAIService(
 			r.Recorder.Event(ai, corev1.EventTypeWarning, "InvalidSpec", "fetching AIPlatform failed")
 			return fmt.Errorf("fetching AIPlatform: %w", err)
 		}
+		validateHEC = aiPlatform.Spec.Sidecars.Otel
 
 		// Validate AIPlatform infrastructure is ready before using its status fields
 		if err := r.validateAIPlatformReady(ctx, aiPlatform); err != nil {
@@ -238,12 +242,16 @@ func (r *SaiaReconciler) validateAIService(
 	}
 
 	var resolver splunkutils.SplunkSecretResolver
-
-	switch ai.Spec.SplunkConfiguration.SecretSource {
-	case aiv1.SecretSourceVault:
-		resolver = &splunkutils.VaultFileResolver{} // Read from /vault/secrets/splunk
-	default:
-		resolver = &splunkutils.KubernetesSecretResolver{Client: r.Client} // Default
+	if validateHEC {
+		switch ai.Spec.SplunkConfiguration.SecretSource {
+		case aiv1.SecretSourceVault:
+			resolver = &splunkutils.VaultFileResolver{}
+		default:
+			if key := splunkutils.HECSecretKey(ai.Namespace, ai.Spec.SplunkConfiguration.SecretRef); key.Namespace != ai.Namespace {
+				return fmt.Errorf("splunkConfiguration.secretRef.namespace must match the AIService namespace for HEC validation")
+			}
+			resolver = &splunkutils.KubernetesSecretResolver{Client: r.Client}
+		}
 	}
 
 	return splunkutils.ValidateAndEnrichSplunkConfig(
