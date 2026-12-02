@@ -74,6 +74,12 @@ func (p AIPlatformProfile) IsValid() bool {
 	return false
 }
 
+// EnablesManagedAgentRuntimeRoute requires an explicitly selected profile.
+// The legacy profiles retain their existing SLIM routing.
+func (p AIPlatformProfile) EnablesManagedAgentRuntimeRoute() bool {
+	return p == AIPlatformProfileCPUOnly || p == AIPlatformProfileFullFeature
+}
+
 // ResolvedProfile returns the canonical profile for the platform: cpuOnly or
 // fullfeature for valid specs.
 func (s *AIPlatformSpec) ResolvedProfile() AIPlatformProfile {

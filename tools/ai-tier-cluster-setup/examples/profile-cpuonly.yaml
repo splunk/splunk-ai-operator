@@ -17,8 +17,7 @@
 # Image references are CANDIDATE builds (MPR-188): tags may advance while the
 # image owners harden them. The immutable digest of each is resolved per run by
 # the mirror step (MPR-187) and recorded in images.snapshotManifest.
-# The provider key (mltk) and its AGENT_MODULE are the values confirmed by the
-# MPR-188 candidate contract (config/agent-runtime/candidate-manifest.yaml).
+# The operator derives the MLTK loader map from the provider module below.
 # ===================================================================
 
 cluster:

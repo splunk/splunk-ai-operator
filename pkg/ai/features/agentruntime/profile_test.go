@@ -118,3 +118,20 @@ func TestRuntimeEnvFullfeatureOrderIsUnchanged(t *testing.T) {
 	got := buildAgentRuntimeEnv(ai, module)
 	assert.Equal(t, before, got, "fullfeature env list and order must not change")
 }
+
+func TestMLTKLoaderOverrideIsRenderedOnce(t *testing.T) {
+	ai := profileAIService()
+	ai.Spec.Feature.Provider = "mltk"
+	const override = `{"agent-builder":"custom.loader:Loader","extra":"custom.loader:Other"}`
+	ai.Spec.Feature.Env = map[string]string{"AGENT_LOADERS": override, "UNRELATED": "value"}
+
+	var loaders []string
+	env := buildAgentRuntimeEnv(ai, "launchpad.loader:LaunchpadLoader")
+	for _, entry := range env {
+		if entry.Name == "AGENT_LOADERS" {
+			loaders = append(loaders, entry.Value)
+		}
+	}
+	require.Equal(t, []string{override}, loaders)
+	assertEnv(t, env, "UNRELATED", "value")
+}

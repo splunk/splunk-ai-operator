@@ -173,6 +173,67 @@ func TestAgentRuntimePolicyUsesStagedParentAllowlist(t *testing.T) {
 	require.Len(t, np.Spec.Ingress, 1)
 }
 
+func TestAgentRuntimeStopsReconcilingBeforeThePlatformPrunesItsChild(t *testing.T) {
+	ctx := context.Background()
+	scheme := buildAgentRuntimeTestScheme(t)
+	policy := testNetworkPolicy()
+	policy.SLIM = nil
+	feature := aiv1.FeatureSpec{Name: "agentruntime", Provider: "mltk", NetworkPolicy: policy}
+	platform := &aiv1.AIPlatform{
+		ObjectMeta: metav1.ObjectMeta{Name: "stack", Namespace: "default", UID: "platform-uid"},
+		Spec:       aiv1.AIPlatformSpec{Features: []aiv1.FeatureSpec{feature, {Name: "slim"}}},
+	}
+	ai := &aiv1.AIService{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: FeatureAIServiceName(platform.Name, feature.Provider), Namespace: platform.Namespace,
+			UID: "runtime-uid", Generation: 2,
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(platform, aiv1.GroupVersion.WithKind("AIPlatform"))},
+		},
+		Spec: aiv1.AIServiceSpec{Feature: feature},
+	}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(ai).WithObjects(ai, platform).Build()
+	r := &AgentRuntimeReconciler{Client: c, Scheme: scheme}
+	require.NoError(t, r.reconcileNetworkPolicies(ctx, ai))
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(ai), ai))
+	runtimePolicy := &networkingv1.NetworkPolicy{}
+	policyName, schemaPolicyName, budgetName := ManagedResourceNames(ai.Name)
+	namespace := ai.Namespace
+	policyKey := client.ObjectKey{Namespace: namespace, Name: policyName}
+	require.NoError(t, c.Get(ctx, policyKey, runtimePolicy))
+	before := runtimePolicy.DeepCopy()
+	beforeStatus := ai.Status
+
+	// The child has neither been deleted nor had its older spec refreshed.
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(platform), platform))
+	platform.Spec.Features = []aiv1.FeatureSpec{{Name: "slim"}}
+	require.NoError(t, c.Update(ctx, platform))
+	require.Nil(t, ai.DeletionTimestamp)
+	require.NoError(t, r.Reconcile(ctx, ai))
+	require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(ai), ai))
+	require.Equal(t, beforeStatus, ai.Status)
+	require.NoError(t, c.Get(ctx, policyKey, runtimePolicy))
+	require.Equal(t, before, runtimePolicy)
+
+	// A terminating service also skips normal network-policy reconciliation.
+	schemaPolicy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: namespace, Name: schemaPolicyName}}
+	require.NoError(t, c.Delete(ctx, schemaPolicy))
+	terminating := ai.DeepCopy()
+	now := metav1.Now()
+	terminating.DeletionTimestamp = &now
+	require.NoError(t, r.Reconcile(ctx, terminating))
+	require.True(t, apierrors.IsNotFound(c.Get(ctx, client.ObjectKeyFromObject(schemaPolicy), schemaPolicy)))
+	require.True(t, apierrors.IsNotFound(c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: budgetName}, &policyv1.PodDisruptionBudget{})))
+
+	// A feature that is still present must supply a policy, even if the child
+	// retains an older valid copy.
+	platform.Spec.Features = append(platform.Spec.Features, aiv1.FeatureSpec{Name: "agentruntime", Provider: "mltk"})
+	require.NoError(t, c.Update(ctx, platform))
+	require.ErrorContains(t, r.Reconcile(ctx, ai), "spec.features.networkPolicy")
+	require.NoError(t, c.Get(ctx, policyKey, runtimePolicy))
+	require.Empty(t, runtimePolicy.Spec.Ingress)
+	require.Empty(t, runtimePolicy.Spec.Egress)
+}
+
 func TestAgentRuntimeMetricsOptOutRemovesOnlyOwnedMonitor(t *testing.T) {
 	ctx := context.Background()
 	scheme := buildAgentRuntimeTestScheme(t)

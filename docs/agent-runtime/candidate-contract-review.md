@@ -1,6 +1,6 @@
 # MPR-188 candidate contract
 
-**Status:** all required candidate inputs captured in manifest revision 5 (2026-11-18) and [MPR-188](https://splunk.atlassian.net/browse/MPR-188); the saved Jira description was read back and verified. Local acceptance evidence is in [mpr-188-validation.md](mpr-188-validation.md). Code review and merge remain before delivery is finalized.
+**Status** — Manifest revision 6 (2026-12-02) pins the Runtime and MLTK fixture images by digest. The compatibility pair `mpr188-fixtures-20261202` is pending product qualification. The original MPR-188 acceptance record covers revision 5 and its synthetic SLIM refresh. [Candidate manifest](../../config/agent-runtime/candidate-manifest.yaml) · [Original acceptance record](mpr-188-validation.md)
 
 This draft combines the two Agent Runtime ERDs, the historical deployment handoff already captured for MPR-188, source in the relevant repositories, and the story owner's review decisions. The ERDs are Draft documents; source observations remain distinct from the agreed candidate behavior.
 
@@ -13,7 +13,7 @@ This draft combines the two Agent Runtime ERDs, the historical deployment handof
 - Skip image provenance, owners, architectures, and current registry digest checks for all images in MPR-188. Previously recorded historical digests may remain in the manifest; these metadata items are not open requirements for this story.
 - Schema setup comes from `ai/ai-agent-runtime` commit `5a91e680` (full SHA `5a91e68028ebfa9503963a983c967104fb6a8e92`). Its Dockerfile and SQL confirm the `/schema.sql` entry point.
 - The schema setup image is `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e`. All four candidate image references are now recorded.
-- Loader selection requires `AGENT_MODULE=agentcore_operations.loader:MLTKAgentLoader`.
+- The MLTK carrier entry point is `agentcore_operations.loader:MLTKAgentLoader`. The Runtime selects the entry point through `AGENT_LOADERS`.
 - The checkpoint Secret is `mltk-postgres-conn`, type `Opaque`, with the six data keys `DATABASE_URL`, `PG_HOST`, `PG_PORT`, `PG_USER`, `PG_PASSWORD`, and `PG_DBNAME`. The existing sample matches the supplied contract.
 - The Runtime API prefix is `/system/ai-agent-runtime/v1`, confirmed by the story owner.
 - The PostgreSQL URL and structured fields work directly. No additional PostgreSQL TLS mode or certificate configuration is required.
@@ -21,23 +21,31 @@ This draft combines the two Agent Runtime ERDs, the historical deployment handof
 
 ## Candidate inventory
 
+The Runtime and MLTK images use the digests below in their rendered references. The manifest retains the supplied build tags in `sourceTag`.
+
 | Component | Candidate value | Evidence and review status |
 |---|---|---|
-| Agent Runtime base | `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime:202609221052-eae3b33005a5` | From the older deployment handoff. Current Runtime source exposes application port 8080 and metrics port 9090. |
-| Launchpad carrier / MLTK provider | `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk:202609221517-f4466f2ccd` | The inspected [`loader.py`](https://cd.splunkdev.com/ML/mltk/agent-launchpad/-/blob/f4466f2ccde5a850194a1bccf436ebf799000a5f/Agent-Builder-POC/agentcore_operations/loader.py) defines `MLTKAgentLoader`; the carrier Dockerfile resolves and copies the wheel payload to `/payload/` and contains no service process. `provider: mltk` and the loader entry point are confirmed by the story owner. |
+| Agent Runtime base | `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime:202612021050-22c5235f28a8`<br>`sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e` | Supplied fixture. Runtime uses application port 8080 and metrics port 9090. |
+| Launchpad carrier / MLTK provider | `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk:202612021051-80a42569e0`<br>`sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4` | Supplied fixture. The init container delivers the wheel payload from `/payload/` and the loader entry point is `agentcore_operations.loader:MLTKAgentLoader`. |
 | Schema setup | `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e` | Image and source commit `5a91e680` confirmed by the story owner. The [`schema-setup Dockerfile at that commit`](https://cd.splunkdev.com/ai/ai-agent-runtime/-/blob/5a91e68028ebfa9503963a983c967104fb6a8e92/cicd/docker/schema-setup/Dockerfile) uses `postgres:16-alpine`, copies `agent-runtime/db/schema.sql` to `/schema.sql`, waits with `pg_isready`, then applies SQL with `psql`. The operator invokes the same SQL path. |
 | SLIM API | `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64` | Updated image selected by the story owner. Accepts `AI_TIER_AGENT_RUNTIME_URL`; health probes use `/health`. The previous November 12 candidate is retained in manifest history. |
 | AITK | Splunk app `Splunk_ML_Toolkit`, label `AI Toolkit`, version `6.2.0` | From the authoritative branch's `package.json` and packaging code. Build number is generated at packaging time; the package's `githash` records the source commit. |
 
 ## Runtime and provider contract
 
-The story owner confirms `provider: mltk` and the following loader selection contract:
+For `provider: mltk`, the operator supplies the loader map derived from the
+carrier entry point.
 
 ```text
-AGENT_MODULE=agentcore_operations.loader:MLTKAgentLoader
+AGENT_LOADERS={"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}
 ```
 
-This is the only environment variable required for loader selection in the selected candidate. The operator already supplies `AGENT_MODULE`; loader selection is resolved. The inspected Launchpad source also contains this loader. The earlier question about `AGENT_LOADERS` and an additional logical agent ID is closed by the story owner's clarification.
+SLIM sends `agent-builder`. The `mltk` alias supports existing direct callers.
+An explicit `AGENT_LOADERS` in the feature environment supplies the entire map.
+Previously saved candidate records use `AGENT_MODULE` as the historical name
+for the carrier entry point. The namespace-scoped CPU-only validation on
+`fullfeature-dev` used the pinned pair for an authenticated SLIM invocation
+through Runtime. [Validation results](https://github.com/splunk/splunk-ai-operator/pull/304#issuecomment-7340415683)
 
 The two ERDs describe Agent Runtime as a ClusterIP service called by SLIM, with PostgreSQL-backed checkpointing. The newer integration ERD says AITK-to-SLIM-to-Runtime traffic uses the internal service route, app-level JWT/Authorization is not required between SLIM and Runtime, and NetworkPolicy restricts access. It also describes credentials as Kubernetes Secret references and fail-closed behavior when a required Secret is missing or malformed.
 
@@ -110,11 +118,14 @@ The Secret contract and password authentication are resolved. Per story-owner co
 - Missing required Secret/config should fail closed; NetworkPolicy limits ingress/egress; candidate images should be pinned and mirrored by digest/architecture for customer installation.
 - Candidate set is four container images (Runtime base, Launchpad carrier/provider, schema setup, SLIM) plus the AITK Splunk app.
 
-The newer ERD still labels provider and `AGENT_MODULE` as TBD. That statement is superseded by the story owner's explicit `mltk` and loader values, and the inspected Launchpad source corroborates the loader. The ERDs are Draft. Their digest/architecture publication policy belongs to later image mirroring/release qualification; the story owner has excluded those checks from MPR-188.
+The newer ERD records the historical module binding. The packaged Runtime
+configuration and the SLIM request ID establish the loader map above. The ERDs
+are Draft. Digest and architecture publication belong to image mirroring and
+release qualification.
 
 ## Completion and remaining work
 
-There are no missing required contract inputs. The versioned candidate, compatibility record, refresh fixture/procedure, and repeatable local validation/render tool cover all five MPR-188 criteria; see [the validation record](mpr-188-validation.md) for the evidence and limits. Code review and merge remain delivery steps. Product invocation, image mirroring, and release qualification remain in their separate stories.
+The original MPR-188 validation covers the versioned contract, compatibility record, and repeatable local rendering and refresh procedure. Image mirroring and release qualification remain separate steps for the current pair. [Original validation record](mpr-188-validation.md)
 
 ## Sources
 

@@ -52,7 +52,7 @@ func (r *SlimReconciler) Reconcile(ctx context.Context, aiservice *aiv1.AIServic
 	var trust issuerTrust
 	var slimReady bool
 	var rejectedTrust bool
-	wasManaged := meta.FindStatusCondition(before.Conditions, agentRouteAvailable) != nil
+	wasManaged := HasManagedRouteStatus(aiservice)
 	previousTrust := meta.FindStatusCondition(before.Conditions, "IssuerTrustReady")
 	previouslyRejected := previousTrust != nil && previousTrust.Reason == issuerRejectedReason
 	setCondition := func(condition metav1.Condition) {
