@@ -99,6 +99,9 @@ func TestCPUOnlyPreservesSuppliedPlatformURL(t *testing.T) {
 func TestMLTKLoaderMapContractBothProfiles(t *testing.T) {
 	old, matrix := initial(t)
 	current := clone(t, old)
+	old.Spec.Contract.LoaderSelection.EnvironmentVariable = "AGENT_MODULE"
+	old.Spec.Contract.LoaderSelection.Value = old.Spec.Components["launchpadCarrier"].AgentModule
+	require.NoError(t, old.Validate())
 	current.Spec.Contract.LoaderSelection.EnvironmentVariable = "AGENT_LOADERS"
 	// Reordered keys are equivalent to the canonical Runtime environment.
 	current.Spec.Contract.LoaderSelection.Value = `{"mltk":"agentcore_operations.loader:MLTKAgentLoader","agent-builder":"agentcore_operations.loader:MLTKAgentLoader"}`
@@ -210,7 +213,11 @@ func TestMatrixAndRefreshRejections(t *testing.T) {
 	_, err := Render(m, "cpuOnly", matrix)
 	require.ErrorContains(t, err, "spec.contractVersion")
 	m, matrix = initial(t)
-	matrix.Spec.Pairs[0].Status = "blocked"
+	for i := range matrix.Spec.Pairs {
+		if matrix.Spec.Pairs[i].ID == m.Spec.CompatibilityPair {
+			matrix.Spec.Pairs[i].Status = "blocked"
+		}
+	}
 	_, err = Render(m, "cpuOnly", matrix)
 	require.ErrorContains(t, err, "spec.compatibilityPair")
 	m, matrix = initial(t)
