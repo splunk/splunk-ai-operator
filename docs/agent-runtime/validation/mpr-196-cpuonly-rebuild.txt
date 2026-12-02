@@ -1,0 +1,93 @@
+# MPR-196 criterion 5 run: reset the cpuOnly fixture and rebuild it from the pinned private artifacts (2026-12-02).
+# Script: ~/mpr196-fixture/rebuild.sh on the fullfeature-dev controller (reset.sh cpuonly; cpuonly/setup.sh; check.sh cpuonly --agent).
+######## rebuild run 2026-12-02T05:08:07Z, fixture tree sha256: 767a3f0dea7c5bec
+######## 1. before reset
+aiplatform.ai.splunk.com/mpr261-cpuonly
+aiservice.ai.splunk.com/mpr261-cpuonly-agentruntime-mltk
+aiservice.ai.splunk.com/mpr261-cpuonly-slim
+deployment.apps/checkpoint-db
+deployment.apps/cpu-llm
+deployment.apps/mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment
+deployment.apps/mpr261-cpuonly-slim-slim-deployment
+persistentvolumeclaim/cpu-llm-model
+-- shared state that must not change:
+fullfeature platform generation=3
+secret ai-platform/mpr196-splunk-mcp resourceVersion=3369330
+secret ai-platform/mpr196-splunk-mcp-nomcp resourceVersion=3369333
+secret ai-platform/splunk-issuer-ca resourceVersion=3363860
+secret ai-platform/fullfeature-postgres resourceVersion=2312
+######## 2. reset.sh cpuonly
+05:08:08Z AIPlatform mpr261-cpuonly deleted
+05:09:18Z namespace mpr261-cpuonly deleted
+exit=0
+Error from server (NotFound): namespaces "mpr261-cpuonly" not found
+######## 3. cpuonly/setup.sh (from pinned private artifacts)
+05:09:19Z namespace mpr261-cpuonly, fixture NetworkPolicies and checkpoint-db applied
+05:09:19Z ecr-registry-secret and splunk-issuer-ca copied from ai-platform
+05:09:19Z checkpoint Secret mltk-postgres-conn created (generated password, not printed)
+05:09:21Z deploy/checkpoint-db ready
+05:10:30Z deploy/cpu-llm ready
+05:10:30Z AIPlatform mpr261-cpuonly applied; waiting for Ready
+05:11:06Z AIPlatform mpr261-cpuonly Ready
+exit=0 setup took 108s
+######## 4. pulled images and sources
+checkpoint-db-85cc764d49-jcd9w	docker.io/library/postgres@sha256:2d5c77ae9b0e0944ffb92f8d8fc2fa2edb215cb0976da8bac34df917af417e87
+cpu-llm-586954db64-nggj9	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/llama-cpp-server@sha256:6c74f112381fbee304b5745b2ee0893bacd1a3dfe8cbda66e68bffebe810f0c7
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-6pxlxq	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-6pxlxq	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:4fa619819ffff6efd8524b6f12c3857f4bce93ef183baf3ea6a9bb3c266ba021
+mpr261-cpuonly-agentruntime-mltk-schema-2aacc581e755ee3b-fhtbh	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
+mpr261-cpuonly-slim-slim-deployment-55cc6cb977-tfl6l	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c
+model image volume: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/mpr196-llm-model@sha256:56c1fa49e34f80f3fec57e46495dd9c11d4c9cfa45464937da14abf792742ed8
+checkpoint-db-85cc764d49-jcd9w: Container image "docker.io/library/postgres@sha256:2d5c77ae9b0e0944ffb92f8d8fc2fa2edb215cb0976da8bac34df917af417e87" already present on machine and can be accessed by the pod
+cpu-llm-586954db64-nggj9: Container image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/mpr196-llm-model@sha256:56c1fa49e34f80f3fec57e46495dd9c11d4c9cfa45464937da14abf792742ed8" already present on machine and can be accessed by the pod
+cpu-llm-586954db64-nggj9: Successfully pulled image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/llama-cpp-server@sha256:6c74f112381fbee304b5745b2ee0893bacd1a3dfe8cbda66e68bffebe810f0c7" in 260ms (260ms including waiting). Image size: 295863711 by
+cpu-llm-586954db64-nggj9: Successfully pulled image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/mpr196-llm-model@sha256:56c1fa49e34f80f3fec57e46495dd9c11d4c9cfa45464937da14abf792742ed8" in 1m2.54s (1m2.54s including waiting). Image size: 24972917
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-6pxlxq: Successfully pulled image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:4fa619819ffff6efd8524b6f12c3857f4bce93ef183baf3ea6a9bb3c266ba021" in 270ms (
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-6pxlxq: Successfully pulled image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423" in 394ms (394ms includin
+mpr261-cpuonly-agentruntime-mltk-schema-2aacc581e755ee3b-fhtbh: Successfully pulled image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0" in 303ms (30
+mpr261-cpuonly-slim-slim-deployment-55cc6cb977-tfl6l: Successfully pulled image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c" in 339ms (339ms including waiting). Imag
+-- PVCs in mpr261-cpuonly (expect none):
+No resources found in mpr261-cpuonly namespace.
+-- model file inside the LLM pod:
+total 2438756
+-rw-r--r-- 1 root root 2497280256 Jan  1  1970 Qwen3-4B-Q4_K_M.gguf
+7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5  /models/Qwen3-4B-Q4_K_M.gguf
+######## 5. check.sh cpuonly --agent
+== MPR-196 fixture check: profile=cpuonly namespace=mpr261-cpuonly 2026-12-02T05:11:09Z
+PASS  AIPlatform mpr261-cpuonly Ready
+PASS  AIPlatform status.profile=cpuOnly
+PASS  AIService mpr261-cpuonly-agentruntime-mltk Ready=True
+PASS  AIService mpr261-cpuonly-agentruntime-mltk AgentRuntimeNetworkPolicyReady=True
+PASS  AIService mpr261-cpuonly-slim Ready=True
+PASS  AIService mpr261-cpuonly-slim AgentRouteAvailable=True
+PASS  NetworkPolicy mpr261-cpuonly-agentruntime-mltk-network present
+PASS  fixture default-deny NetworkPolicy present
+PASS  no Ray objects under cpuOnly
+PASS  internal LLM deployment cpu-llm has an available replica
+PASS  ecr-registry-secret copy is 1 min old (< 12 h)
+PASS  AGENT_LOADERS maps agent-builder (MPR-282 workaround)
+PASS  public egress blocked from AgentRuntime: https://pypi.org/simple/
+PASS  public egress blocked from AgentRuntime: https://huggingface.co
+PASS  public egress blocked from AgentRuntime: http://1.1.1.1
+PASS  internal LLM: PASS model=qwen3-4b /models=['qwen3-4b'] reply='fixture-ok' tokens 18/3 0.38s
+PASS  hosted LLM: PASS model=gpt_oss_20b /models=(no /models route: 404) reply='fixture-ok' tokens 73/18 0.12s
+PASS  Splunk MCP: no token rejected (401)
+PASS  Splunk MCP: invalid token rejected (401)
+PASS  Splunk MCP: user without mcp_tool_execute rejected (403)
+PASS  Splunk MCP: initialize 200
+PASS  Splunk MCP: tools/list includes splunk_run_query
+PASS  Splunk MCP: splunk_run_query on mpr196_fixture returns count 5
+PASS  Splunk MCP: write command (outputlookup) refused
+PASS  agent run internal LLM: label=cpuonly-internal model=qwen3-4b 30.9s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The search found a count of 5 events from the index `mpr196_fixture`.'
+PASS  agent run hosted LLM: label=cpuonly-hosted model=gpt_oss_20b 3.7s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total number of events in the `mpr196_fixture` index is **5**.'
+PASS  MCP token absent from mpr261-cpuonly pod logs and captures (0 matches)
+== 0 failed
+FIXTURE HEALTHY: cpuonly
+exit=0
+######## 6. shared state after
+fullfeature platform generation=3
+secret ai-platform/mpr196-splunk-mcp resourceVersion=3369330
+secret ai-platform/mpr196-splunk-mcp-nomcp resourceVersion=3369333
+secret ai-platform/splunk-issuer-ca resourceVersion=3363860
+secret ai-platform/fullfeature-postgres resourceVersion=2312
+######## total 282s, done 2026-12-02T05:12:50Z

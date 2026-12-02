@@ -1,0 +1,193 @@
+# MPR-196 full AgentRuntime runs: exact request and streamed response, MCP token replaced with <MPR196_MCP_TOKEN>.
+# Sent from inside each AgentRuntime pod to its own port 8080 by tools/agent-runtime-fixture/probes/agent_capture.py (check.sh --agent), 2026-12-02.
+
+################################################################ agent-run-fullfeature-hosted
+=== REQUEST
+POST http://127.0.0.1:8080/system/ai-agent-runtime/v1/threads/mpr196-fullfeature-hosted-58d8c81f/runs:json-stream
+Content-Type: application/json
+
+{
+  "agentId": "agent-builder",
+  "screenId": "mpr196-fixture",
+  "tenant": {
+    "name": "mpr196",
+    "tier": "standard"
+  },
+  "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence.",
+  "custom": {
+    "system_prompt": "You are a Splunk assistant. Use the provided tools to answer.",
+    "llm": {
+      "provider": "custom",
+      "model": "gpt_oss_20b",
+      "api_base": "http://fullfeature-dev-ai-platform-serve-svc.ai-platform.svc.cluster.local:8000/gpt_oss_20b/v1",
+      "api_key": "unused",
+      "response_variability": 0,
+      "max_tokens": 2000,
+      "reasoning_effort": "low"
+    },
+    "mcps": [
+      {
+        "name": "splunk",
+        "type": "splunk",
+        "tools": [
+          "splunk_run_query",
+          "splunk_get_user_info"
+        ],
+        "connection_details": {
+          "transport": "streamable_http",
+          "url": "https://splunk-splunk-standalone-standalone-service.ai-platform.svc.cluster.local:8089/services/mcp",
+          "auth": {
+            "type": "bearer",
+            "token": "<MPR196_MCP_TOKEN>"
+          },
+          "verify_ssl": false,
+          "timeout": 60
+        }
+      }
+    ]
+  }
+}
+
+=== RESPONSE
+HTTP 200
+date: Wed, 02 Dec 2026 05:14:40 GMT
+server: uvicorn
+cache-control: no-cache
+x-accel-buffering: no
+content-type: text/event-stream; charset=utf-8
+connection: close
+transfer-encoding: chunked
+
+data: {"status": "thinking"}
+data: {"status": "thinking", "custom_response": {"response": "The total count of events in the `mpr196_fixture` index is **5**.", "success": true, "http_error_code": "200", "tool_invocations": [{"name": "splunk_run_query", "arguments": {"query": "index=mpr196_fixture | stats count", "earliest_time": "0"}, "tool_call_id": "chatcmpl-tool-90945c74f65944b4", "tool_call_start_time": "2026-12-02T05:14:42Z", "tool_call_end_time": "2026-12-02T05:14:45Z", "tool_call_status": "success", "error": null}], "skills": [], "messages": [{"role": "user", "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence."}, {"role": "assistant", "content": ""}, {"role": "tool", "content": "[{'type': 'text', 'text': '{\"results\":[{\"count\":\"5\"}],\"truncated\":false,\"total_rows\":1,\"result_count\":\"1\",\"run_duration\":\"0.082\",\"scan_count\":\"5\",\"event_count\":\"5\"}', 'id': 'lc_a6c6e14a-84ad-400f-af45-5025cf9ca277'}]", "tool_call_id": "chatcmpl-tool-90945c74f65944b4"}, {"role": "assistant", "content": "The total count of events in the `mpr196_fixture` index is **5**."}]}}
+data: {"status": "completed", "response": "The total count of events in the `mpr196_fixture` index is **5**.", "custom_response": {"response": "The total count of events in the `mpr196_fixture` index is **5**.", "success": true, "http_error_code": "200", "tool_invocations": [{"name": "splunk_run_query", "arguments": {"query": "index=mpr196_fixture | stats count", "earliest_time": "0"}, "tool_call_id": "chatcmpl-tool-90945c74f65944b4", "tool_call_start_time": "2026-12-02T05:14:42Z", "tool_call_end_time": "2026-12-02T05:14:45Z", "tool_call_status": "success", "error": null}], "skills": [], "messages": [{"role": "user", "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence."}, {"role": "assistant", "content": ""}, {"role": "tool", "content": "[{'type': 'text', 'text': '{\"results\":[{\"count\":\"5\"}],\"truncated\":false,\"total_rows\":1,\"result_count\":\"1\",\"run_duration\":\"0.082\",\"scan_count\":\"5\",\"event_count\":\"5\"}', 'id': 'lc_a6c6e14a-84ad-400f-af45-5025cf9ca277'}]", "tool_call_id": "chatcmpl-tool-90945c74f65944b4"}, {"role": "assistant", "content": "The total count of events in the `mpr196_fixture` index is **5**."}]}, "interrupt": null, "error": null}
+
+=== 3 stream lines, 5.7s
+=== VERDICT PASS label=fullfeature-hosted model=gpt_oss_20b 5.7s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total count of events in the `mpr196_fixture` index is **5**.'
+
+################################################################ agent-run-cpuonly-internal
+=== REQUEST
+POST http://127.0.0.1:8080/system/ai-agent-runtime/v1/threads/mpr196-cpuonly-internal-230545e2/runs:json-stream
+Content-Type: application/json
+
+{
+  "agentId": "agent-builder",
+  "screenId": "mpr196-fixture",
+  "tenant": {
+    "name": "mpr196",
+    "tier": "standard"
+  },
+  "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence.",
+  "custom": {
+    "system_prompt": "You are a Splunk assistant. Use the provided tools to answer.",
+    "llm": {
+      "provider": "custom",
+      "model": "qwen3-4b",
+      "api_base": "http://cpu-llm.mpr261-cpuonly.svc.cluster.local:8080/v1",
+      "api_key": "unused",
+      "response_variability": 0,
+      "max_tokens": 1024
+    },
+    "mcps": [
+      {
+        "name": "splunk",
+        "type": "splunk",
+        "tools": [
+          "splunk_run_query",
+          "splunk_get_user_info"
+        ],
+        "connection_details": {
+          "transport": "streamable_http",
+          "url": "https://splunk-splunk-standalone-standalone-service.ai-platform.svc.cluster.local:8089/services/mcp",
+          "auth": {
+            "type": "bearer",
+            "token": "<MPR196_MCP_TOKEN>"
+          },
+          "verify_ssl": false,
+          "timeout": 60
+        }
+      }
+    ]
+  }
+}
+
+=== RESPONSE
+HTTP 200
+date: Wed, 02 Dec 2026 05:12:12 GMT
+server: uvicorn
+cache-control: no-cache
+x-accel-buffering: no
+content-type: text/event-stream; charset=utf-8
+connection: close
+transfer-encoding: chunked
+
+data: {"status": "thinking"}
+data: {"status": "thinking", "custom_response": {"response": "The search found a count of 5 events from the index `mpr196_fixture`.", "success": true, "http_error_code": "200", "tool_invocations": [{"name": "splunk_run_query", "arguments": {"query": "index=mpr196_fixture | stats count", "earliest_time": "0", "latest_time": "now", "adhoc_search_level": "smart"}, "tool_call_id": "4KlIpO2C3LPZRvltdRIPnVu8CR20UyMG", "tool_call_start_time": "2026-12-02T05:12:38Z", "tool_call_end_time": "2026-12-02T05:12:40Z", "tool_call_status": "success", "error": null}], "skills": [], "messages": [{"role": "user", "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence."}, {"role": "assistant", "content": ""}, {"role": "tool", "content": "[{'type': 'text', 'text': '{\"results\":[{\"count\":\"5\"}],\"truncated\":false,\"total_rows\":1,\"result_count\":\"1\",\"run_duration\":\"0.08\",\"scan_count\":\"5\",\"event_count\":\"5\"}', 'id': 'lc_467d849e-678e-4af1-a571-8aedda6782b0'}]", "tool_call_id": "4KlIpO2C3LPZRvltdRIPnVu8CR20UyMG"}, {"role": "assistant", "content": "The search found a count of 5 events from the index `mpr196_fixture`."}]}}
+data: {"status": "completed", "response": "The search found a count of 5 events from the index `mpr196_fixture`.", "custom_response": {"response": "The search found a count of 5 events from the index `mpr196_fixture`.", "success": true, "http_error_code": "200", "tool_invocations": [{"name": "splunk_run_query", "arguments": {"query": "index=mpr196_fixture | stats count", "earliest_time": "0", "latest_time": "now", "adhoc_search_level": "smart"}, "tool_call_id": "4KlIpO2C3LPZRvltdRIPnVu8CR20UyMG", "tool_call_start_time": "2026-12-02T05:12:38Z", "tool_call_end_time": "2026-12-02T05:12:40Z", "tool_call_status": "success", "error": null}], "skills": [], "messages": [{"role": "user", "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence."}, {"role": "assistant", "content": ""}, {"role": "tool", "content": "[{'type': 'text', 'text': '{\"results\":[{\"count\":\"5\"}],\"truncated\":false,\"total_rows\":1,\"result_count\":\"1\",\"run_duration\":\"0.08\",\"scan_count\":\"5\",\"event_count\":\"5\"}', 'id': 'lc_467d849e-678e-4af1-a571-8aedda6782b0'}]", "tool_call_id": "4KlIpO2C3LPZRvltdRIPnVu8CR20UyMG"}, {"role": "assistant", "content": "The search found a count of 5 events from the index `mpr196_fixture`."}]}, "interrupt": null, "error": null}
+
+=== 3 stream lines, 30.9s
+=== VERDICT PASS label=cpuonly-internal model=qwen3-4b 30.9s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The search found a count of 5 events from the index `mpr196_fixture`.'
+
+################################################################ agent-run-cpuonly-hosted
+=== REQUEST
+POST http://127.0.0.1:8080/system/ai-agent-runtime/v1/threads/mpr196-cpuonly-hosted-dca05a01/runs:json-stream
+Content-Type: application/json
+
+{
+  "agentId": "agent-builder",
+  "screenId": "mpr196-fixture",
+  "tenant": {
+    "name": "mpr196",
+    "tier": "standard"
+  },
+  "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence.",
+  "custom": {
+    "system_prompt": "You are a Splunk assistant. Use the provided tools to answer.",
+    "llm": {
+      "provider": "custom",
+      "model": "gpt_oss_20b",
+      "api_base": "http://fullfeature-dev-ai-platform-serve-svc.ai-platform.svc.cluster.local:8000/gpt_oss_20b/v1",
+      "api_key": "unused",
+      "response_variability": 0,
+      "max_tokens": 2000,
+      "reasoning_effort": "low"
+    },
+    "mcps": [
+      {
+        "name": "splunk",
+        "type": "splunk",
+        "tools": [
+          "splunk_run_query",
+          "splunk_get_user_info"
+        ],
+        "connection_details": {
+          "transport": "streamable_http",
+          "url": "https://splunk-splunk-standalone-standalone-service.ai-platform.svc.cluster.local:8089/services/mcp",
+          "auth": {
+            "type": "bearer",
+            "token": "<MPR196_MCP_TOKEN>"
+          },
+          "verify_ssl": false,
+          "timeout": 60
+        }
+      }
+    ]
+  }
+}
+
+=== RESPONSE
+HTTP 200
+date: Wed, 02 Dec 2026 05:12:44 GMT
+server: uvicorn
+cache-control: no-cache
+x-accel-buffering: no
+content-type: text/event-stream; charset=utf-8
+connection: close
+transfer-encoding: chunked
+
+data: {"status": "thinking"}
+data: {"status": "thinking", "custom_response": {"response": "The total number of events in the `mpr196_fixture` index is **5**.", "success": true, "http_error_code": "200", "tool_invocations": [{"name": "splunk_run_query", "arguments": {"query": "index=mpr196_fixture | stats count", "earliest_time": "0"}, "tool_call_id": "chatcmpl-tool-939755dd2738e283", "tool_call_start_time": "2026-12-02T05:12:46Z", "tool_call_end_time": "2026-12-02T05:12:48Z", "tool_call_status": "success", "error": null}], "skills": [], "messages": [{"role": "user", "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence."}, {"role": "assistant", "content": ""}, {"role": "tool", "content": "[{'type': 'text', 'text': '{\"results\":[{\"count\":\"5\"}],\"truncated\":false,\"total_rows\":1,\"result_count\":\"1\",\"run_duration\":\"0.081\",\"scan_count\":\"5\",\"event_count\":\"5\"}', 'id': 'lc_1067b72d-ffee-47e9-ba16-ab27a14dafa7'}]", "tool_call_id": "chatcmpl-tool-939755dd2738e283"}, {"role": "assistant", "content": "The total number of events in the `mpr196_fixture` index is **5**."}]}}
+data: {"status": "completed", "response": "The total number of events in the `mpr196_fixture` index is **5**.", "custom_response": {"response": "The total number of events in the `mpr196_fixture` index is **5**.", "success": true, "http_error_code": "200", "tool_invocations": [{"name": "splunk_run_query", "arguments": {"query": "index=mpr196_fixture | stats count", "earliest_time": "0"}, "tool_call_id": "chatcmpl-tool-939755dd2738e283", "tool_call_start_time": "2026-12-02T05:12:46Z", "tool_call_end_time": "2026-12-02T05:12:48Z", "tool_call_status": "success", "error": null}], "skills": [], "messages": [{"role": "user", "content": "Use the splunk_run_query tool to run the search `index=mpr196_fixture | stats count` with earliest_time 0 (all time), then tell me the count in one sentence."}, {"role": "assistant", "content": ""}, {"role": "tool", "content": "[{'type': 'text', 'text': '{\"results\":[{\"count\":\"5\"}],\"truncated\":false,\"total_rows\":1,\"result_count\":\"1\",\"run_duration\":\"0.081\",\"scan_count\":\"5\",\"event_count\":\"5\"}', 'id': 'lc_1067b72d-ffee-47e9-ba16-ab27a14dafa7'}]", "tool_call_id": "chatcmpl-tool-939755dd2738e283"}, {"role": "assistant", "content": "The total number of events in the `mpr196_fixture` index is **5**."}]}, "interrupt": null, "error": null}
+
+=== 3 stream lines, 3.7s
+=== VERDICT PASS label=cpuonly-hosted model=gpt_oss_20b 3.7s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total number of events in the `mpr196_fixture` index is **5**.'
