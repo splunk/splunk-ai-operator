@@ -261,6 +261,41 @@ several `agentruntime` features, so the SLIM handler refuses to guess (it report
 alongside more than one `agentruntime` feature. An empty `clusterDomain` falls back
 to the CRD default `cluster.local`.
 
+### Splunk issuer on a directly applied `cpuOnly` AIPlatform
+
+SLIM can verify Splunk JWTs with OpenTelemetry disabled. In this configuration
+the operator skips HEC token lookup. Set `spec.splunkConfiguration.endpoint` to
+the exact `iss` value in incoming JWTs. For the managed SLIM route, set
+`caCertRef.name` to a Secret in the AIPlatform namespace. Store the PEM CA
+bundle that verifies the issuer under `ca.crt`, including the private CA if the
+issuer uses one.
+
+```yaml
+spec:
+  profile: cpuOnly
+  sidecars:
+    envoy: false
+    otel: false
+    prometheusOperator: false
+  splunkConfiguration:
+    endpoint: https://splunk.example.com:8089
+    caCertRef:
+      name: splunk-issuer-ca
+```
+
+When using `spec.splunkConfiguration.trustedIssuers`, supply the exact `iss`
+value for each issuer. See [the managed route guide](managed-route.md#configure-issuer-trust).
+
+When the OpenTelemetry collector is enabled in a profile that supports it,
+it requires a Secret with a `hec_token` key in the workload namespace.
+It uses `spec.splunkConfiguration.secretRef.name` when specified and otherwise
+uses `splunk-<namespace>-secret`.
+
+This example applies to the AIPlatform API. The k0s installer selects external
+Splunk mode when `splunk.enabled` is `true` and `splunk.external.endpoint` is
+set. That mode requires `SPLUNK_HEC_TOKEN` during preflight and creates the HEC
+Secret while applying the AIPlatform.
+
 ### Cluster prerequisites
 
 KubeRay is **not** required for `cpuOnly`: the operator starts and reconciles
@@ -365,7 +400,7 @@ NetworkPolicy and PDB (MPR-205).
 ## Not covered here
 
 - Readiness gating of AgentRuntime itself (schema, pods, endpoints, probe): MPR-191.
-- SLIM and AITK routing and trust configuration: MPR-199.
+- SLIM and AITK route publishing and gateway trust: MPR-199.
 - The install waits that assume Ray and Weaviate after the CR is applied.
 - Hosted-model GPU requests and limits (supplied with the hosted-model images, outside the MPR-188 contract), mirroring and image digest resolution (MPR-187).
 

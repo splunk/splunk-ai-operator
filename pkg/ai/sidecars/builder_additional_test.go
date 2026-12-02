@@ -451,7 +451,7 @@ func TestRenderOtelConf(t *testing.T) {
 	splunkHec, ok := exporters["splunk_hec"].(map[string]interface{})
 	require.True(t, ok, "splunk_hec exporter should be present")
 
-	assert.Equal(t, "test-token-123", splunkHec["token"])
+	assert.Equal(t, "${env:SPLUNK_ACCESS_TOKEN}", splunkHec["token"])
 	assert.Equal(t, "https://splunk.example.com:8088/services/collector", splunkHec["endpoint"])
 	tlsConfig, ok := splunkHec["tls"].(map[string]interface{})
 	require.True(t, ok, "HTTPS without a configured CA should emit TLS policy")
