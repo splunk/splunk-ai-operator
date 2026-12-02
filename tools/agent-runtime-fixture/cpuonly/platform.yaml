@@ -12,9 +12,9 @@ spec:
     nodeSelector: {splunk.ai/workload-type: cpu}
     tolerations: []
   splunkConfiguration:
-    # cpuOnly sends no telemetry: trust the in-cluster Splunk as the JWT issuer only.
-    # Setting endpoint + secretRef instead makes Validate demand a HEC token in splunk-<namespace>-secret.
-    trustedIssuers: ["https://splunk-splunk-standalone-standalone-service.@AI_NS@.svc.cluster.local:8089"]
+    # The in-cluster Splunk is the JWT issuer for SLIM. cpuOnly sends no telemetry (otel off), so no
+    # HEC token or secretRef is needed (MPR-286, fixed in ai-agent-runtime 3f09343).
+    endpoint: https://splunk-splunk-standalone-standalone-service.@AI_NS@.svc.cluster.local:8089
     caCertRef: {name: splunk-issuer-ca}
   features:
   - name: slim
@@ -27,9 +27,6 @@ spec:
     maxReplicas: 2
     targetCPUUtilization: 60
     checkpointDbSecretRef: mltk-postgres-conn
-    env:
-      # Workaround for MPR-282: the runtime selects loaders only through AGENT_LOADERS.
-      AGENT_LOADERS: '{"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}'
     networkPolicy:
       metricsDisabled: true
       dns: {namespace: kube-system, podSelector: {k8s-app: kube-dns}}

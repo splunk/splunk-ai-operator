@@ -49,7 +49,8 @@ fi
 POD=$(K get pod -n "$NS" -l component="$SVC" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
 [[ -n $POD ]] || { fail "running AgentRuntime pod for $SVC"; printf 'FIXTURE BLOCKER: %s\n' "${blockers[@]}" >&2; exit 1; }
 X() { K exec -i -n "$NS" "$POD" -c "$SVC" -- "$@"; }
-check "AGENT_LOADERS maps agent-builder (MPR-282 workaround)" bash -c "$KUBECTL get pod $POD -n $NS -o json | jq -e '.spec.containers[0].env[] | select(.name==\"AGENT_LOADERS\") | .value | fromjson | has(\"agent-builder\")'"
+# MPR-282: the operator renders AGENT_LOADERS (SLIM sends agentId agent-builder) and no longer sets AGENT_MODULE.
+check "operator-rendered AGENT_LOADERS maps agent-builder, no AGENT_MODULE" bash -c "$KUBECTL get pod $POD -n $NS -o json | jq -e '[.spec.containers[0].env[] | {(.name): .value}] | add | (.AGENT_LOADERS | fromjson | has(\"agent-builder\")) and (has(\"AGENT_MODULE\") | not)'"
 
 # 2. Air gap from the AgentRuntime pod
 for u in https://pypi.org/simple/ https://huggingface.co http://1.1.1.1; do

@@ -45,6 +45,10 @@ if [[ $step == all || $step == platform ]]; then
   K wait aiplatform/"$CPU_PLATFORM" -n "$CPU_NS" --for=condition=Ready --timeout=900s >/dev/null \
     || die "AIPlatform $CPU_PLATFORM not Ready: $(K get aiplatform "$CPU_PLATFORM" -n "$CPU_NS" -o json | jq -c '[.status.conditions[]? | select(.status!="True") | {type, message}]')"
   log "AIPlatform $CPU_PLATFORM Ready"
+  # Platform Ready does not wait for SLIM to serve; AgentRouteAvailable is the route's readiness signal.
+  K wait aiservice/"$CPU_PLATFORM-slim" -n "$CPU_NS" --for=condition=AgentRouteAvailable --timeout=600s >/dev/null \
+    || die "SLIM route not available: $(K get aiservice "$CPU_PLATFORM-slim" -n "$CPU_NS" -o json | jq -c '[.status.conditions[]? | select(.status!="True") | {type, message}]')"
+  log "SLIM AgentRouteAvailable"
 fi
 
 if [[ $step == pull-secret ]]; then

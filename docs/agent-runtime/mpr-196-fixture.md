@@ -22,8 +22,8 @@ Scripts: [tools/agent-runtime-fixture](../../tools/agent-runtime-fixture). Pinne
 | Cluster | fullfeature-dev: shared k0s cluster, AWS account 658391232643, us-east-2 |
 | Kubernetes | k0s v1.36.3, containerd 2.3.3, Calico CNI, Ubuntu 24.04.5 on every node; `ImageVolume` enabled (GA) |
 | Nodes | `ip-10-0-39-38` controller (4 CPU, 15 GiB, control-plane taint); `ip-10-0-39-100` and `ip-10-0-39-102` CPU workers (16 CPU, 61 GiB, `splunk.ai/workload-type=cpu`); `ip-10-0-39-12` GPU worker (48 CPU, 499 GiB, 2 × NVIDIA RTX PRO 6000 Blackwell, `splunk.ai/workload-type=gpu`, taint `nvidia.com/gpu`) |
-| Operator | `ml-platform/splunk-ai-operator:202611300755-30fbdd0c59ff` (`sha256:816375cb…`), built from `ai-agent-runtime` at 30fbdd0 |
-| AI Tier images | all digest-pinned in `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/`; see [Images](#images) |
+| Operator | `ml-platform/splunk-ai-operator:202612020958-281b7eb32769` (`sha256:a459c18d…`), built from `ai-agent-runtime` at 281b7eb (includes the MPR-282, 283, 284 and 286 fixes). The fixture needs this operator or later: it no longer sets `AGENT_LOADERS` and cpuOnly uses `endpoint` without a HEC Secret |
+| AI Tier images | all digest-pinned in `658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/`; see [Pinned artifacts](mpr-196-validation.md#pinned-artifacts) |
 
 ### Profiles
 
@@ -139,7 +139,7 @@ export KUBECTL="sudo k0s kubectl"
 # Splunk side (once; again to renew the 30-day tokens)
 splunk/mcp-secrets.sh
 
-# fullfeature: networkPolicy, AGENT_LOADERS (MPR-282 workaround) and SLIM caCertRef on the existing platform
+# fullfeature: AgentRuntime networkPolicy and SLIM caCertRef on the existing platform
 fullfeature/setup.sh
 ./check.sh fullfeature --agent --out /tmp/mpr196-ff
 
@@ -165,8 +165,7 @@ running, but a new pull would fail.
 It never touches the fullfeature AIPlatform or its workloads, Ray and the hosted models, SAIA, the
 operator, the CRDs, the fullfeature PostgreSQL data, or the in-cluster Splunk and its apps, users,
 roles and index. The settings `fullfeature/setup.sh` adds to the fullfeature platform are left in place:
-the current operator requires the `networkPolicy` and `caCertRef`, and the runtime needs `AGENT_LOADERS`
-until MPR-282 is fixed.
+the operator requires the `networkPolicy`, and an explicitly profiled SLIM route requires `caCertRef`.
 
 To remove the Splunk-side test data as well, delete with a Splunk administrator: the users
 `mpr196-mcp` and `mpr196-nomcp`, the roles `mpr196_mcp_reader` and `mpr196_no_mcp`, their MCP tokens and
@@ -193,10 +192,12 @@ The ECR repositories `ml-platform/llama-cpp-server` and `ml-platform/mpr196-llm-
 
 ## Known limits and related defects
 
-- `AGENT_LOADERS` is set by hand on both platforms until MPR-282 is fixed.
-- A profiled platform needs `splunkConfiguration.caCertRef`, or the operator scales SLIM to 0 (MPR-283).
-- cpuOnly uses `splunkConfiguration.trustedIssuers`. With `endpoint` plus `secretRef`, Validate requires a
-  HEC token in `splunk-<namespace>-secret`, ignoring `secretRef`, even though cpuOnly sends no telemetry.
+- Product defects found while building the fixture, all fixed in `ai-agent-runtime` 281b7eb (PR #304) and
+  retested here: MPR-282 (the operator now renders `AGENT_LOADERS`; the fixture no longer sets it),
+  MPR-283 (the upgrade preflight refuses a profiled platform without `splunkConfiguration.caCertRef`;
+  the fixture keeps `caCertRef`, which the route requires), MPR-284 (no `networkPolicy` error when a
+  feature is removed) and MPR-286 (cpuOnly validates with `endpoint` and no HEC Secret; the fixture now
+  uses `endpoint` instead of `trustedIssuers`). See the validation record.
 - The hosted `gpt_oss_20b` needs `max_tokens` of about 2000 and `reasoning_effort: low`; with 256 its
   reasoning uses the budget and the answer is empty.
 - The external BYO LLM for cpuOnly is the hosted model in another namespace of the same cluster, not a
