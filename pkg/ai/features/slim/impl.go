@@ -44,6 +44,13 @@ type SlimReconciler struct {
 
 func (r *SlimReconciler) Reconcile(ctx context.Context, aiservice *aiv1.AIService) (retErr error) {
 	log := log.FromContext(ctx)
+	// A child its platform no longer wants is left to pruning or garbage
+	// collection: no stage runs and no status is written.
+	if removed, err := r.removedByPlatform(ctx, aiservice); err != nil {
+		return err
+	} else if removed {
+		return common.ErrRemovedByOwner
+	}
 
 	before := aiservice.DeepCopy().Status
 	var conditions []metav1.Condition
