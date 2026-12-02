@@ -1355,7 +1355,7 @@ ai_platform_profile_problems() {
       # anything but package.module:ClassName (RELATED_AGENT_RUNTIME_MODULE_PROVIDER_*).
       agent_module=$(yq eval ".images.agentRuntime.providerModules.\"${provider}\" // \"\"" "${CONFIG_FILE}" 2>/dev/null || echo "")
       if _profile_ref_missing "${agent_module}"; then
-        echo "[PROFILE_MISSING_REFERENCE] images.agentRuntime.providerModules.${provider}: required by aiPlatform.profile (the AGENT_MODULE loader, package.module:ClassName)"
+        echo "[PROFILE_MISSING_REFERENCE] images.agentRuntime.providerModules.${provider}: required by aiPlatform.profile (the carrier loader entry point, package.module:ClassName)"
       elif [[ ! "${agent_module}" =~ ${agent_module_re} ]]; then
         echo "[PROFILE_INVALID_VALUE] images.agentRuntime.providerModules.${provider}: must look like package.module:ClassName"
       fi
@@ -2115,9 +2115,9 @@ preflight_checks() {
     pf_header "AgentRuntime upgrade readiness"
     if [[ "${TARGET_CLUSTER_ACCESS}" != "none" ]]; then
       if preflight_agentruntime_policy_upgrade; then
-        pf_ok "Existing AgentRuntime allowlists and policy ownership checked"
+        pf_ok "Existing AgentRuntime allowlists, policy ownership, and SLIM issuer CA references checked"
       else
-        pf_fail "Stage the candidate AIPlatform and AIService CRD schemas, save every AgentRuntime allowlist, and resolve policy name conflicts before upgrading the operator."
+        pf_fail "Resolve the reported AgentRuntime and SLIM prerequisites before upgrading the operator."
       fi
     elif [[ "${USE_EXISTING:-never}" == "force" ]]; then
       pf_fail "Cannot inspect the existing cluster required by cluster.useExisting=force."
@@ -6207,7 +6207,7 @@ install_splunk_ai_operator() {
   fi
 
   # Recheck the active API just before rollout in case the cluster changed since preflight.
-  preflight_agentruntime_policy_upgrade kubectl || err "Stage the candidate AIPlatform and AIService CRD schemas, save every AgentRuntime allowlist, and resolve policy name conflicts before upgrading the operator."
+  preflight_agentruntime_policy_upgrade kubectl || err "Resolve the reported AgentRuntime and SLIM prerequisites before upgrading the operator."
 
   # Create namespace for AI Operator
   local ai_operator_ns="splunk-ai-operator-system"
@@ -6484,8 +6484,8 @@ target_kubectl() {
   esac
 }
 
-# Validate configured and stored allowlists without consulting dependency
-# Secrets. Invalid fields are reported without echoing their contents.
+# Validate configured and stored allowlists and saved SLIM issuer CA references
+# without consulting dependency Secrets. Diagnostics omit the invalid values.
 agentruntime_network_policy_problems() {
   python3 -c '
 import ipaddress
@@ -6499,10 +6499,18 @@ private = tuple(ipaddress.ip_network(cidr) for cidr in (
     "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7",
 ))
 dns_label = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
+dns_subdomain = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*")
 label_text = re.compile(r"[A-Za-z0-9]([-_.A-Za-z0-9]*[A-Za-z0-9])?")
 
 def problem(path, message):
     errors.append(f"{path}: {message}")
+
+def validate_issuer_ca_reference(spec, path):
+    ref = (spec.get("splunkConfiguration") or {}).get("caCertRef") or {}
+    name = ref.get("name", "")
+    if not isinstance(name, str) or len(name) > 253 or not dns_subdomain.fullmatch(name):
+        problem(path + ".splunkConfiguration.caCertRef.name",
+                "must name a Secret in the SLIM namespace for issuer trust")
 
 def mapping(value, path, fields):
     if not isinstance(value, dict):
@@ -6685,6 +6693,8 @@ try:
         platforms, services, policies, budgets = (listing["items"] for listing in data[2:])
         managed_runtimes = {}
         platform_profiles = {}
+        platforms_by_key = {}
+        platforms_needing_ca = set()
         runtime_names = {}
         for platform in platforms:
             metadata = platform["metadata"]
@@ -6693,10 +6703,15 @@ try:
                 continue
             spec = platform["spec"]
             profile = spec.get("profile") or ""
-            platform_profiles[(namespace, name)] = profile
+            platform_key = (namespace, name)
+            platform_profiles[platform_key] = profile
+            platforms_by_key[platform_key] = platform
             features = spec.get("features", [])
             if features:
                 validate_features(features, f"AIPlatform {namespace}/{name} spec.features", profile)
+                names = {feature.get("name") for feature in features if isinstance(feature, dict)}
+                if profile in ("cpuOnly", "fullfeature") and {"slim", "agentruntime"} <= names:
+                    platforms_needing_ca.add(platform_key)
                 for feature in features:
                     if isinstance(feature, dict) and feature.get("name") == "agentruntime":
                         provider = feature.get("provider")
@@ -6713,6 +6728,25 @@ try:
             feature = spec.get("features", {})
             runtime = isinstance(feature, dict) and feature.get("name") == "agentruntime"
             key = (namespace, name)
+            if isinstance(feature, dict) and feature.get("name") == "slim" and any(
+                condition.get("type") == "AgentRouteAvailable"
+                for condition in (service.get("status") or {}).get("conditions") or []
+            ):
+                # Generated children inherit the current parent reference.
+                parent_key = None
+                for owner in metadata.get("ownerReferences", []):
+                    candidate_key = (namespace, owner.get("name"))
+                    parent = platforms_by_key.get(candidate_key)
+                    if (owner.get("controller") and owner.get("kind") == "AIPlatform"
+                        and owner.get("apiVersion") == "ai.splunk.com/v1" and parent
+                        and owner.get("uid") == parent["metadata"]["uid"]):
+                        parent_key = candidate_key
+                        break
+                if parent_key is None:
+                    validate_issuer_ca_reference(spec, f"AIService {namespace}/{name} spec")
+                elif any(isinstance(f, dict) and f.get("name") == "slim"
+                         for f in parent["spec"].get("features") or []):
+                    platforms_needing_ca.add(parent_key)
             if key in managed_runtimes:
                 platform, uid, provider = managed_runtimes[key]
                 managed = runtime and feature.get("provider") == provider and any(
@@ -6737,6 +6771,8 @@ try:
             policy = feature.get("networkPolicy") if runtime else None
             if isinstance(policy, dict) and policy.get("managedRay") is True and profile in ("", "full", "fullfeature"):
                 validate_managed_ray_url(spec, platform_ref, service_path + ".aiPlatformUrl")
+        for namespace, name in sorted(platforms_needing_ca):
+            validate_issuer_ca_reference(platforms_by_key[(namespace, name)]["spec"], f"AIPlatform {namespace}/{name} spec")
         if runtime_names:
             if not has_network_policy_schema(platform_crd, True) or not has_network_policy_schema(service_crd, False):
                 problem("AgentRuntime allowlist preflight", "stage the updated AIPlatform and AIService CRD schemas")

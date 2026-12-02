@@ -15,7 +15,8 @@
 # resolve to it. CPU/GPU placement and resource budgets belong to MPR-186.
 #
 # Image references are CANDIDATE builds (MPR-188); see profile-cpuonly.yaml for
-# how digests are resolved per run. The provider key (mltk) and its AGENT_MODULE are the values confirmed by the MPR-188 candidate contract.
+# how digests are resolved per run. The operator derives the MLTK loader map
+# from the provider module below.
 # ===================================================================
 
 cluster:

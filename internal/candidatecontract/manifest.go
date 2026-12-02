@@ -3,12 +3,15 @@
 package candidatecontract
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"regexp"
 	"strings"
 
+	"github.com/splunk/splunk-ai-operator/pkg/ai/features/agentruntime"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/yaml"
 )
@@ -138,6 +141,26 @@ func present(s string) bool {
 	return strings.TrimSpace(s) != "" && !strings.HasPrefix(strings.ToLower(s), "pending")
 }
 
+func matchesCarrierLoaders(value string, carrier Component) bool {
+	var loaders map[string]string
+	return carrier.Provider == "mltk" && json.Unmarshal([]byte(value), &loaders) == nil &&
+		maps.Equal(loaders, agentruntime.MLTKAgentLoaders(carrier.AgentModule))
+}
+
+// EffectiveContract normalizes loader selection after Validate. Historical
+// MLTK records name the carrier module. They resolve to the same loader map
+// as records that declare the Runtime binding directly.
+func (m *Manifest) EffectiveContract() Contract {
+	contract := m.Spec.Contract
+	carrier := m.Spec.Components["launchpadCarrier"]
+	if carrier.Provider == "mltk" {
+		loaders, _ := json.Marshal(agentruntime.MLTKAgentLoaders(carrier.AgentModule))
+		contract.LoaderSelection.EnvironmentVariable = "AGENT_LOADERS"
+		contract.LoaderSelection.Value = string(loaders)
+	}
+	return contract
+}
+
 // Validate checks the implemented operator interface, independently of image
 // provenance, architectures, registry availability, or release certification.
 func (m *Manifest) Validate() error {
@@ -174,7 +197,17 @@ func (m *Manifest) Validate() error {
 		return fieldError("spec.components.launchpadCarrier.agentModule")
 	}
 	c := m.Spec.Contract
-	if c.LoaderSelection.EnvironmentVariable != "AGENT_MODULE" || c.LoaderSelection.Value != carrier.AgentModule {
+	switch c.LoaderSelection.EnvironmentVariable {
+	case "AGENT_MODULE":
+		// Older, checksummed candidate records still declare the module binding.
+		if c.LoaderSelection.Value != carrier.AgentModule {
+			return fieldError("spec.contract.loaderSelection")
+		}
+	case "AGENT_LOADERS":
+		if !matchesCarrierLoaders(c.LoaderSelection.Value, carrier) {
+			return fieldError("spec.contract.loaderSelection")
+		}
+	default:
 		return fieldError("spec.contract.loaderSelection")
 	}
 	if c.RuntimeAPI.Prefix != "/system/ai-agent-runtime/v1" {

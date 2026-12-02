@@ -49,7 +49,7 @@ The resolved profile is published on the CR as `status.profile` (and the
 | Runtime base image | `images.agentRuntime.baseImage` |
 | Schema image | `images.agentRuntime.schemaSetupImage` |
 | Provider/carrier image, one per agentruntime feature | `images.agentRuntime.providerImages.<provider>` |
-| Provider loader module, one per provider (`package.module:ClassName`, the `AGENT_MODULE` value; `agentcore_operations.loader:MLTKAgentLoader` for the `mltk` provider) | `images.agentRuntime.providerModules.<provider>` |
+| Provider loader module, one per provider (`package.module:ClassName`, with `agentcore_operations.loader:MLTKAgentLoader` for the `mltk` provider) | `images.agentRuntime.providerModules.<provider>` |
 | Provider key (DNS-1123 label, at most 63 characters; unique per feature) | `aiPlatform.features[].provider` |
 | Checkpoint Secret (external reference) | `aiPlatform.features[].checkpointDbSecretRef` |
 | SLIM image | `images.slim.apiImage` |
@@ -92,9 +92,10 @@ final release digest is not required.
 Provider key and loader module are settled by the MPR-188 candidate contract
 (`config/agent-runtime/candidate-manifest.yaml`, the authority for image
 references, ports, probes and the Secret contract; see
-`docs/agent-runtime/candidate-contract-review.md`): the provider key is `mltk`,
-`AGENT_MODULE` is `agentcore_operations.loader:MLTKAgentLoader`, and that is the
-only loader selection required (no `AGENT_LOADERS` map). The checkpoint Secret
+`docs/agent-runtime/candidate-contract-review.md`). For provider `mltk`, the
+operator maps the SLIM request ID `agent-builder` and the alias `mltk` to
+`agentcore_operations.loader:MLTKAgentLoader` through `AGENT_LOADERS`.
+Existing `feature.env.AGENT_LOADERS` values override the complete map. The checkpoint Secret
 the examples reference is `mltk-postgres-conn`, a Secret of type `Opaque` in the
 AIService namespace with the keys `DATABASE_URL`, `PG_HOST`, `PG_PORT`, `PG_USER`,
 `PG_PASSWORD` and `PG_DBNAME`. Deployment configuration creates it through

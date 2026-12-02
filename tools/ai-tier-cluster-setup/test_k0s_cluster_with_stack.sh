@@ -2584,6 +2584,15 @@ _network_policy_upgrade() (
           printf '%s\n' '{"items":[{"metadata":{"namespace":"test","name":"platform","uid":"platform-1"},"spec":{"profile":"cpuOnly","features":[]}}]}'
         elif [[ "${case}" == old-platform ]]; then
           printf '%s\n' '{"items":[{"metadata":{"namespace":"test","name":"platform","uid":"platform-1"},"spec":{"features":[{"name":"agentruntime"}]}}]}'
+        elif [[ "${case}" == slim-ca-* ]]; then
+          local profile=fullfeature ca='{}'
+          case "${case}" in
+            slim-ca-cpuonly) profile=cpuOnly ;;
+            slim-ca-legacy) profile=full ;;
+            slim-ca-valid) ca='{"caCertRef":{"name":"issuer.ca"}}' ;;
+            slim-ca-malformed) ca='{"caCertRef":{"name":"INVALID/canary"}}' ;;
+          esac
+          printf '{"items":[{"metadata":{"namespace":"test","name":"platform","uid":"platform-1"},"spec":{"profile":"%s","splunkConfiguration":%s,"features":[{"name":"agentruntime","networkPolicy":%s},{"name":"slim"}]}}]}\n' "${profile}" "${ca}" "${policy}"
         else
           printf '{"items":[{"metadata":{"namespace":"test","name":"platform","uid":"platform-1"},"spec":{"features":[{"name":"agentruntime","networkPolicy":%s}]}}]}\n' "${policy}"
         fi
@@ -2651,6 +2660,12 @@ _network_policy_upgrade() (
   preflight_agentruntime_policy_upgrade
 )
 assert_rc "runtime network policy upgrade reads a managed allowlist from the current platform" 0 _network_policy_upgrade managed
+assert_contains "upgrade requires a CA reference for a managed SLIM route" 'AIPlatform test/platform spec.splunkConfiguration.caCertRef.name' \
+  "$(_network_policy_upgrade slim-ca-fullfeature 2>&1 || true)"
+assert_rc "upgrade requires a CA reference for cpuOnly SLIM" 1 _network_policy_upgrade slim-ca-cpuonly
+assert_rc "upgrade rejects a malformed CA Secret name" 1 _network_policy_upgrade slim-ca-malformed
+assert_rc "upgrade accepts a staged CA reference" 0 _network_policy_upgrade slim-ca-valid
+assert_rc "upgrade allows legacy SLIM without a managed route" 0 _network_policy_upgrade slim-ca-legacy
 assert_rc "runtime network policy upgrade accepts a staged standalone allowlist" 0 _network_policy_upgrade standalone
 assert_rc "runtime network policy upgrade permits standalone metrics to be turned off in spec" 0 _network_policy_upgrade standalone-metrics-false
 assert_rc "runtime network policy upgrade requires a choice for enabled standalone metrics" 1 _network_policy_upgrade standalone-metrics-true
@@ -3192,7 +3207,7 @@ for _p in cpuonly fullfeature; do
   assert_eq "golden ${_p} CR: preserves the configured network policy" \
     "$(command yq eval '.aiPlatform.features[] | select(.name == "agentruntime") | .networkPolicy' "${_PROFILE_DIR}/profile-${_p}.yaml")" \
     "$(command yq eval '.spec.features[] | select(.name == "agentruntime") | .networkPolicy' "${_gc}")"
-  assert_eq "golden ${_p} values: provider module is the contract's AGENT_MODULE" \
+  assert_eq "golden ${_p} values: provider module is the contract's carrier entry point" \
     "$(command yq eval '.spec.components.launchpadCarrier.agentModule' "${_cm}")" \
     "$(command yq eval '.images.agentRuntime.modules.mltk' "${_g}")"
 done

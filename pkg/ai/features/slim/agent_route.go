@@ -30,6 +30,12 @@ type runtimeRoute struct {
 	managed  bool
 }
 
+// HasManagedRouteStatus reports whether SLIM recorded a managed route, which
+// requires issuer trust even after the Runtime feature has been removed.
+func HasManagedRouteStatus(ai *aiv1.AIService) bool {
+	return meta.FindStatusCondition(ai.Status.Conditions, agentRouteAvailable) != nil
+}
+
 // resolveRuntimeRoute uses the declared provider to derive one Service identity;
 // current readiness is evaluated separately so SLIM can keep its startup URL.
 func (r *SlimReconciler) resolveRuntimeRoute(ctx context.Context, ai *aiv1.AIService) (runtimeRoute, error) {
@@ -40,9 +46,7 @@ func (r *SlimReconciler) resolveRuntimeRoute(ctx context.Context, ai *aiv1.AISer
 	if err != nil {
 		return runtimeRoute{}, fmt.Errorf("cannot resolve the SLIM AgentRuntime dependency: %w", err)
 	}
-	profile := platform.Spec.Profile
-	managed := (profile == aiv1.AIPlatformProfileCPUOnly || profile == aiv1.AIPlatformProfileFullFeature) &&
-		metav1.IsControlledBy(ai, platform)
+	managed := platform.Spec.Profile.EnablesManagedAgentRuntimeRoute() && metav1.IsControlledBy(ai, platform)
 	route := runtimeRoute{platform: platform, managed: managed}
 	found := false
 	for _, feature := range platform.Spec.Features {

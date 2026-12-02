@@ -126,10 +126,17 @@ func ensureAgentRuntimeSchemaStatus(ai *aiv1.AIService) *aiv1.AgentRuntimeSchema
 }
 
 func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.AIService) (retErr error) {
+	if !aiservice.DeletionTimestamp.IsZero() {
+		return nil
+	}
 	previousStatus := aiservice.DeepCopy().Status
+	featureRemoved := false
 	// Persist progress on early returns as well as success. Joining errors keeps
 	// a failed status write visible without hiding the original stage failure.
 	defer func() {
+		if featureRemoved {
+			return
+		}
 		aiservice.Status.ObservedGeneration = aiservice.Generation
 		if !equality.Semantic.DeepEqual(previousStatus, aiservice.Status) {
 			// Update retains the resourceVersion precondition: an observation of an
@@ -163,6 +170,10 @@ func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.
 	for index, stage := range stages {
 		err := stage.fn(ctx, aiservice)
 		if err != nil {
+			if errors.Is(err, errRuntimeFeatureRemoved) {
+				featureRemoved = true
+				return nil
+			}
 			reason, message := "ReconcileFailed", stage.name+" reconciliation failed; check configuration, operator permissions and events"
 			var schemaErr *schemaStageError
 			var conflict *common.OwnershipConflictError
@@ -1105,11 +1116,27 @@ func shortHash(value string) string {
 	return fmt.Sprintf("%08x", h.Sum32())
 }
 
+// MLTKAgentLoaders maps the ID SLIM sends and the existing MLTK alias to the
+// same carrier entry point.
+func MLTKAgentLoaders(agentModule string) map[string]string {
+	return map[string]string{"agent-builder": agentModule, "mltk": agentModule}
+}
+
 func buildAgentRuntimeEnv(ai *aiv1.AIService, agentModule string) []corev1.EnvVar {
 	platformURL := strings.TrimRight(ai.Spec.AIPlatformUrl, "/")
 	env := []corev1.EnvVar{
-		{Name: "AGENT_MODULE", Value: agentModule},
 		{Name: "CHECKPOINT_DB_SECRET_REF", Value: ai.Spec.CheckpointDbSecretRef},
+	}
+	// Existing platforms can supply their own complete map. Emit it once via
+	// the feature environment below, including when it differs from the default.
+	if ai.Spec.Feature.Provider == "mltk" {
+		if _, configured := ai.Spec.Feature.Env["AGENT_LOADERS"]; !configured {
+			loaders, _ := json.Marshal(MLTKAgentLoaders(agentModule))
+			env = append(env, corev1.EnvVar{Name: "AGENT_LOADERS", Value: string(loaders)})
+		}
+	} else {
+		// Preserve the module binding for providers with other loader contracts.
+		env = append([]corev1.EnvVar{{Name: "AGENT_MODULE", Value: agentModule}}, env...)
 	}
 	// PLATFORM_URL is the Ray head endpoint. It is set whenever there is one
 	// (fullfeature always has one) and omitted for cpuOnly, which has no Ray.
