@@ -129,8 +129,11 @@ func (r *AgentRuntimeReconciler) resolveNetworkPolicy(ctx context.Context, ai *a
 		if err != nil && !apierrors.IsNotFound(err) {
 			return nil, nil, fmt.Errorf("read the owning AIPlatform: %w", err)
 		}
-		if err != nil || platform.UID != owner.UID {
-			return nil, nil, schemaState("InvalidNetworkPolicy", "cannot resolve the owning AIPlatform for the AgentRuntime network policy")
+		if err != nil || platform.UID != owner.UID || !platform.DeletionTimestamp.IsZero() {
+			// The owning platform is gone, replaced or being deleted. Garbage
+			// collection removes this child, which can be reconciled first when the
+			// platform is deleted with background propagation (MPR-288).
+			return nil, nil, errRuntimeFeatureRemoved
 		}
 		// The staged allowlist on the parent takes effect before the generated
 		// AIService is refreshed. Its old copy may grant access since removed.
