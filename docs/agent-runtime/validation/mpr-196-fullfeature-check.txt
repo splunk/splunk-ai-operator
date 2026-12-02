@@ -1,0 +1,25 @@
+# MPR-196 check.sh fullfeature --agent on fullfeature-dev (2026-12-02). Produced by tools/agent-runtime-fixture/check.sh.
+== MPR-196 fixture check: profile=fullfeature namespace=ai-platform 2026-12-02T05:13:37Z
+PASS  AIPlatform fullfeature-dev-ai-platform Ready
+PASS  AIPlatform status.profile=fullfeature
+PASS  AIService fullfeature-dev-ai-platform-agentruntime-mltk Ready=True
+PASS  AIService fullfeature-dev-ai-platform-agentruntime-mltk AgentRuntimeNetworkPolicyReady=True
+PASS  AIService fullfeature-dev-ai-platform-slim Ready=True
+PASS  AIService fullfeature-dev-ai-platform-slim AgentRouteAvailable=True
+PASS  NetworkPolicy fullfeature-dev-ai-platform-agentruntime-mltk-network present
+PASS  AGENT_LOADERS maps agent-builder (MPR-282 workaround)
+PASS  public egress blocked from AgentRuntime: https://pypi.org/simple/
+PASS  public egress blocked from AgentRuntime: https://huggingface.co
+PASS  public egress blocked from AgentRuntime: http://1.1.1.1
+PASS  hosted LLM: PASS model=gpt_oss_20b /models=(no /models route: 404) reply='fixture-ok' tokens 73/19 2.18s
+PASS  Splunk MCP: no token rejected (401)
+PASS  Splunk MCP: invalid token rejected (401)
+PASS  Splunk MCP: user without mcp_tool_execute rejected (403)
+PASS  Splunk MCP: initialize 200
+PASS  Splunk MCP: tools/list includes splunk_run_query
+PASS  Splunk MCP: splunk_run_query on mpr196_fixture returns count 5
+PASS  Splunk MCP: write command (outputlookup) refused
+PASS  agent run hosted LLM: label=fullfeature-hosted model=gpt_oss_20b 5.7s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total count of events in the `mpr196_fixture` index is **5**.'
+PASS  MCP token absent from ai-platform pod logs and captures (0 matches)
+== 0 failed
+FIXTURE HEALTHY: fullfeature
