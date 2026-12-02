@@ -935,11 +935,21 @@ func (b *Builder) rayS3DownloadEnv() []corev1.EnvVar {
 	return out
 }
 
+// telemetryOptOutEnv turns off Ray and vLLM usage telemetry (CCF-18273).
+func telemetryOptOutEnv() []corev1.EnvVar {
+	return []corev1.EnvVar{
+		{Name: "RAY_USAGE_STATS_ENABLED", Value: "0"},
+		{Name: "VLLM_NO_USAGE_STATS", Value: "1"},
+		{Name: "DO_NOT_TRACK", Value: "1"},
+	}
+}
+
 func (b *Builder) makeHeadTemplate() corev1.PodTemplateSpec {
 	headEnv := []corev1.EnvVar{
 		{Name: "DEFAULT_GPU_TYPE", Value: b.effectiveAcceleratorType()},
 		{Name: "CLUSTER_NAME", Value: "ai-platform-models"}, // FIXME
 	}
+	headEnv = append(headEnv, telemetryOptOutEnv()...)
 	headEnv = append(headEnv, b.rayS3DownloadEnv()...)
 	headEnv = append(headEnv, b.objectStorageSecretEnv()...)
 	spec := corev1.PodSpec{
@@ -1032,6 +1042,8 @@ func (b *Builder) makeWorkerTemplate(cfg InstanceDetail) corev1.PodTemplateSpec 
 		{Name: "GPG_PUBLICKEY_PATH", Value: "kv-splunk/al-platform.ray-worker-sa/gpgkey"}, // FIXME
 		{Name: "GPU_TYPE", Value: b.effectiveAcceleratorType()},                           // FIXME
 	}
+	// Telemetry is off by default; cfg.Env below can override it.
+	defaultEnv = append(defaultEnv, telemetryOptOutEnv()...)
 
 	// Combine defaultEnv with cfg.Env to create combinedEnv
 	combinedEnv := make([]corev1.EnvVar, len(defaultEnv))

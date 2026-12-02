@@ -59,9 +59,10 @@ eval "$(extract_function render_splunk_defaults_manifest)"
 eval "$(extract_function render_ai_platform_manifest)"
 eval "$(extract_function normalize_openshift_clusterip_feature_services)"
 eval "$(extract_function patch_openshift_slim_public_service_workaround)"
-eval "$(extract_function openshift_route_enabled)"
+eval "$(extract_function load_openshift_route_config)"
 eval "$(extract_function openshift_route_host)"
-eval "$(extract_function create_openshift_feature_route)"
+eval "$(extract_function openshift_route_owned)"
+eval "$(extract_function reconcile_openshift_feature_route)"
 eval "$(extract_function platform_readiness_snapshot)"
 eval "$(extract_function model_artifacts_config_name)"
 eval "$(extract_function resolve_model_staging)"
@@ -119,7 +120,10 @@ echo "OpenShift command parity"
 _run_validate_config() (
   local strategy="$1" node_count="$2" airgap="$3" registry="$4"
   local root_user="${5-access-key}" root_password="${6-secret-key}"
+  local route_config="${7:-}"
+  [[ -n "${route_config}" ]] || route_config='{"routes":null,"features":null}'
   need() { :; }
+  err() { exit 1; }
   load_config() {
     AI_NS="ai-platform"
     OBJ_STORE_TYPE="minio"
@@ -137,6 +141,10 @@ _run_validate_config() (
   validate_image_config() { :; }
   resolve_accelerator_type() { :; }
   yq() {
+    if [[ "${2:-}" == "-o=json" ]]; then
+      printf '%s\n' "${route_config}"
+      return
+    fi
     case "${2:-}" in
       *'.openshift.nodes'*) echo "${node_count}" ;;
       *) echo "" ;;
@@ -150,6 +158,9 @@ NEAR_MATCH_OBJECT_STORE_SECRETS=(unique-MinioAdmin-suffix unique-SeaweedFS-suffi
 
 assert_rc "validate accepts a complete manual-node configuration" 0 \
   _run_validate_config manual 1 false registry.example.com
+assert_rc "validate rejects an invalid Route switch" 1 \
+  _run_validate_config manual 1 false registry.example.com access-key secret-key \
+  '{"routes":{"slim":{"enabled":"ture"}},"features":null}'
 assert_rc "validate rejects manual selection without nodes" 1 \
   _run_validate_config manual 0 false registry.example.com
 assert_rc "validate rejects an unsupported node-label strategy" 1 \
@@ -422,35 +433,155 @@ assert_eq "writes ClusterIP into the AIService exposure override" "1" \
 assert_eq "recreates a legacy SLIM NodePort Service" "1" \
   "$(grep -c 'delete svc test-platform-slim-slim-service' <<<"${clusterip_output}" || true)"
 
-_render_feature_route() (
-  local feature="$1"
+_reconcile_feature_route() (
+  local fixture="$1" enabled="$2" after_delete="${3:-}" delete_result="${4:-0}"
+  local trace
+  trace=$(mktemp)
+  trap 'rm -f "$trace"' EXIT
   AI_NS="ai-platform"
+  AI_PLATFORM_NAME="test-platform"
   INGRESS_DOMAIN="apps.example.com"
-  CONFIG_FILE="test-config.yaml"
-  yq() { echo ""; }
+  openshift_route_host() { printf '%s.%s\n' "$1" "${INGRESS_DOMAIN}"; }
   oc() {
-    if [[ "${1:-}" == "apply" ]]; then
-      cat
-    elif [[ "${1:-}" == "get" && "${2:-}" == "route" ]]; then
-      return 0
-    else
-      return 1
-    fi
+    case "$1" in
+      get)
+        [[ "${fixture}" != "ERR" ]] || return 1
+        if [[ -s "${trace}" ]]; then
+          printf '%s' "${after_delete}"
+        else
+          printf '%s' "${fixture}"
+        fi
+        ;;
+      create)
+        local payload
+        payload=$(cat)
+        printf 'create %s\n' "${payload}" >&2
+        printf '%s' "${payload}"
+        ;;
+      patch)
+        printf 'patch %s\n' "$8" >&2
+        jq -c --argjson changes "$8" '. * $changes' <<< "${fixture}"
+        ;;
+      delete)
+        local options
+        options=$(cat)
+        printf 'delete %s %s\n' "$3" "${options}" >&2
+        [[ "${delete_result}" == "0" ]] || return "${delete_result}"
+        printf 'deleted\n' > "${trace}"
+        ;;
+      *) return 1 ;;
+    esac
   }
-  create_openshift_feature_route \
-    "${feature}" "${feature}" "test-platform-${feature}-${feature}-service"
+  if reconcile_openshift_feature_route slim "${enabled}"; then
+    printf 'state=%s; url=%s\n' "${OPENSHIFT_ROUTE_STATE}" "${OPENSHIFT_ROUTE_URL}"
+  else
+    printf 'rc=1\n'
+  fi
 )
 
 echo "OpenShift feature Routes"
-slim_route=$(_render_feature_route slim)
-assert_eq "creates a SLIM Route" "1" \
-  "$(grep -c '^  name: slim$' <<<"${slim_route}" || true)"
-assert_eq "derives a stable SLIM ingress host" "1" \
-  "$(grep -c '^  host: slim.apps.example.com$' <<<"${slim_route}" || true)"
-assert_eq "targets the generated SLIM Service" "1" \
-  "$(grep -c '^    name: test-platform-slim-slim-service$' <<<"${slim_route}" || true)"
-assert_eq "routes SLIM to its HTTP service port" "1" \
-  "$(grep -c '^    targetPort: 8080$' <<<"${slim_route}" || true)"
+route_host="slim.apps.example.com"
+route_service="test-platform-slim-slim-service"
+created=$(_reconcile_feature_route '' true 2>&1)
+route_manifest=$(sed -n 's/^create //p' <<< "${created}")
+assert_eq "creates the owning label and the expected SLIM backend" "slim ai-platform splunk-ai-installer ${route_host} ${route_service} 8080" \
+  "$(jq -r '[.metadata.name, .metadata.namespace, .metadata.labels["app.kubernetes.io/managed-by"], .spec.host, .spec.to.name, .spec.port.targetPort] | join(" ")' <<< "${route_manifest}")"
+assert_eq "reports an enabled Route and its URL" "state=enabled, http://${route_host}; url=http://${route_host}" \
+  "$(sed -n '/^state=/p' <<< "${created}")"
+
+managed_route=$(jq -c '.metadata += {uid: "route-uid", resourceVersion: "42"}' <<< "${route_manifest}")
+legacy_route=$(jq -c '
+  del(.metadata.uid, .metadata.resourceVersion, .metadata.labels) as $applied
+  | del(.metadata.labels)
+  | .metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"] = ($applied | tojson)
+  | .spec.to.weight = 100
+  | .spec.wildcardPolicy = "None"
+' <<< "${managed_route}")
+customer_route=$(jq -c '.metadata.labels["app.kubernetes.io/managed-by"] = "customer-controller"' <<< "${managed_route}")
+ambiguous_route=$(jq -c 'del(.metadata.labels)' <<< "${managed_route}")
+customized_legacy_route=$(jq -c '.spec.tls = {termination: "edge"}' <<< "${legacy_route}")
+controlled_route=$(jq -c '.metadata.ownerReferences = [{kind: "Ingress", name: "customer-ingress"}]' <<< "${managed_route}")
+
+expected_delete='delete /apis/route.openshift.io/v1/namespaces/ai-platform/routes/slim {"apiVersion":"v1","kind":"DeleteOptions","preconditions":{"uid":"route-uid","resourceVersion":"42"}}'
+for route in "${managed_route}" "${legacy_route}"; do
+  delete_output=$(_reconcile_feature_route "${route}" false 2>&1)
+  assert_eq "deletes a verified installer Route using UID and resourceVersion preconditions" "${expected_delete}" \
+    "$(sed -n '/^delete /p' <<< "${delete_output}")"
+  assert_eq "reports the verified deletion" "state=disabled, installer Route deleted; url=" \
+    "$(sed -n '/^state=/p' <<< "${delete_output}")"
+done
+
+adopted=$(_reconcile_feature_route "${legacy_route}" true 2>&1)
+patch_json=$(sed -n 's/^patch //p' <<< "${adopted}")
+assert_eq "labels a verified legacy Route with a conditional patch" "splunk-ai-installer 42" \
+  "$(jq -r '[.metadata.labels["app.kubernetes.io/managed-by"], .metadata.resourceVersion] | join(" ")' <<< "${patch_json}")"
+assert_eq "reports a successfully adopted legacy Route" "state=enabled, http://${route_host}; url=http://${route_host}" \
+  "$(sed -n '/^state=/p' <<< "${adopted}")"
+managed_tls_route=$(jq -c '.spec.tls = {termination: "edge"}' <<< "${managed_route}")
+assert_eq "an enabled update preserves and reports existing Route TLS" \
+  "state=enabled, https://${route_host}; url=https://${route_host}" \
+  "$(_reconcile_feature_route "${managed_tls_route}" true 2>&1 | tail -1)"
+
+for route in "${customer_route}" "${ambiguous_route}" "${customized_legacy_route}" "${controlled_route}"; do
+  for enabled in true false; do
+    result=$(_reconcile_feature_route "${route}" "${enabled}" 2>&1)
+    assert_eq "preserves an unverified or customer-managed Route with enabled=${enabled}" \
+      "state=existing Route retained at ${route_host} (installer ownership unconfirmed); url=" "${result}"
+  done
+done
+
+assert_eq "preserves a Route before its hostname is assigned" \
+  "state=existing Route retained (installer ownership unconfirmed); url=" \
+  "$(_reconcile_feature_route "$(jq -c 'del(.spec.host)' <<< "${customer_route}")" true 2>&1)"
+assert_eq "turning a Route off with no Route present changes nothing" "state=disabled, no Route; url=" \
+  "$(_reconcile_feature_route '' false 2>&1)"
+assert_eq "a Route that cannot be read fails reconciliation" "rc=1" \
+  "$(_reconcile_feature_route ERR false 2>&1)"
+assert_eq "a conflicting delete fails reconciliation" "rc=1" \
+  "$(_reconcile_feature_route "${managed_route}" false '' 1 2>&1 | tail -1)"
+assert_eq "reports a Route that remains after the delete request" \
+  "state=Route still present at ${route_host} after delete request; url=" \
+  "$(_reconcile_feature_route "${managed_route}" false "${customer_route}" 2>&1 | tail -1)"
+assert_eq "install reconciles and reports both named Routes" "2" \
+  "$(extract_function main_install | grep -Ec '^[[:space:]]+reconcile_openshift_feature_route (saia|slim) ' | tr -d '[:space:]')"
+
+_read_route_switches() (
+  local tmp
+  tmp=$(mktemp -d)
+  trap 'rm -rf "$tmp"' EXIT
+  CONFIG_FILE="${tmp}/config.yaml"
+  printf '%s\n' "$1" > "${CONFIG_FILE}"
+  yq() { "${REAL_YQ}" "$@"; }
+  if ! load_openshift_route_config; then
+    return 1
+  fi
+  printf '%s %s\n' "${OPENSHIFT_SAIA_ROUTE_ENABLED}" "${OPENSHIFT_SLIM_ROUTE_ENABLED}"
+)
+
+if [[ -n "${REAL_YQ}" ]]; then
+  both_features=$'aiPlatform:\n  features:\n    - name: saia\n    - name: slim'
+  route_switches=$'\nopenshift:\n  routes:\n    saia:\n      enabled: false\n    slim:\n      enabled: "true"'
+  assert_eq "bare false disables one Route and quoted true enables the other" "false true" \
+    "$(_read_route_switches "${both_features}${route_switches}")"
+  assert_eq "omitted switches turn on both enabled features' Routes" "true true" \
+    "$(_read_route_switches "${both_features}")"
+  assert_eq "empty features deploy SAIA only" "true false" \
+    "$(_read_route_switches $'aiPlatform:\n  features: []')"
+  assert_eq "missing features deploy SAIA only" "true false" \
+    "$(_read_route_switches $'aiPlatform:\n  name: test')"
+  assert_eq "removing a feature disables its Route" "false true" \
+    "$(_read_route_switches $'aiPlatform:\n  features:\n    - name: slim')"
+  assert_rc "invalid Route switch fails validation" 1 _read_route_switches \
+    "${both_features}"$'\nopenshift:\n  routes:\n    slim:\n      enabled: ture'
+  assert_rc "invalid Route mapping fails validation" 1 _read_route_switches \
+    "${both_features}"$'\nopenshift:\n  routes:\n    slim: false'
+  assert_rc "invalid features cannot be interpreted as removal" 1 _read_route_switches \
+    $'aiPlatform:\n  features: slim'
+  assert_eq "install and air-gap delegation validate Route config before changing the cluster" "2" \
+    "$(for f in main_install delegate_airgap_install_if_needed; do
+      extract_function "$f" | awk '/load_openshift_route_config/{v=NR} /configure_openshift_insecure_endpoints/{c=NR} END{if (v && c && v<c) print "yes"}'
+    done | wc -l | tr -d '[:space:]')"
+fi
 
 echo "OpenShift model artifact config selection"
 assert_eq "RTX Pro 6000 uses the quantized artifact manifest" \
@@ -670,6 +801,7 @@ SCRIPT
   yq() {
     case "${2:-}" in
       '.cluster.airgap // "false"') echo "true" ;;
+      -o=json) echo '{"routes":null,"features":null}' ;;
       *) echo "" ;;
     esac
   }

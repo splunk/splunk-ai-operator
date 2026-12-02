@@ -30,6 +30,7 @@ For the condensed installation checklist, see
 - **Configure and operate**
   - [Splunk integration and authentication](#splunk-integration-and-authentication)
   - [Advanced topics](#advanced-topics)
+  - [Default services and ports](#default-services-and-ports)
   - [Security and production considerations](#security-and-production-considerations)
   - [Troubleshooting](#troubleshooting)
     - [OpenShift troubleshooting guide](./openshift-troubleshooting.md)
@@ -404,7 +405,7 @@ Choose the deployment mode before running the installer:
 | `openshift.nodeLabelStrategy` | `manual` labels listed nodes; `auto` labels all workers |
 | `openshift.nodes` | AI-tier nodes used by the `manual` strategy |
 | `openshift.ingressDomain` | Optional ingress-domain override |
-| `openshift.routes.<feature>.enabled` | Create the supported HTTP SAIA or SLIM Route |
+| `openshift.routes.<feature>.enabled` | Manage the HTTP SAIA or SLIM Route. Set `false` to remove an installer-managed Route on the next run. |
 | `openshift.routes.<feature>.host` | Optional HTTP Route hostname override |
 
 CPU and GPU workloads share the AI-tier pool. GPU workers are selected by their
@@ -1218,13 +1219,65 @@ a Route `spec.tls` configuration.
 | `saia` | `saia.<ingress-domain>` | `<aiPlatform.name>-saia-saia-service:8080` |
 | `slim` | `slim.<ingress-domain>` | `<aiPlatform.name>-slim-slim-service:8080` |
 
-Set `openshift.routes.<feature>.enabled: false` to keep that feature internal.
+Set `openshift.routes.<feature>.enabled: false` to remove the installer-managed
+Route and keep the feature Service available. Removing the feature from
+`aiPlatform.features` also removes its installer-managed Route on the next run.
+When omitted, the Route switch defaults to `true` for an enabled feature. An
+invalid switch value stops the install before it makes cluster changes.
+
+The installer recognizes the `app.kubernetes.io/managed-by: splunk-ai-installer`
+label and unmodified legacy Routes that match the installer's saved apply
+configuration. It preserves customer-managed Routes and Routes whose ownership
+it cannot confirm on both enabled and disabled runs. The install summary reports
+any retained Route and its hostname. Manage exposure on retained Routes using
+their existing configuration.
 
 For the on-prem customer-managed FIPS gateway requirements and the distinction
 between gateway TLS and the HTTP Route backends, see the
 [customer-managed FIPS ingress reference](../splunk-ai-operator-docs/customer-managed-fips-ingress-requirements.md).
 For certificate ownership, validation, and rotation expectations, see the
 [customer-managed ingress certificate requirements](../splunk-ai-operator-docs/customer-managed-ingress-certificate-requirements.md).
+
+## Default services and ports
+
+What a default installation turns on and who can reach it. "Any pod" means no
+NetworkPolicy restricts the port. The operator's NetworkPolicies limit who can
+reach Ray and Weaviate.
+
+| Component | Ports (TCP) | Who can reach it |
+|---|---|---|
+| SAIA and SLIM (access for Splunk AI Assistant and Splunk AI Toolkit) | Routes: router 80, HTTP. APIs: SAIA nginx and v1 8080, SAIA v2 8000, SLIM 8080 | Routes: clients that can reach the router. APIs: any pod |
+| Ray Serve (model inference) | 8000 | Pods in the AI POD namespace, the KubeRay operator, and with `spec.ingress` the Ingress controller |
+| Ray dashboard and Jobs API | 8265 | The KubeRay operator and Ray pods in the AI POD namespace. Use `oc port-forward` to open the dashboard. |
+| Ray internals | Client server 10001, GCS 6379, dashboard agent 52365, and dynamic ports of the raylet, workers, Serve replicas and vLLM engines | Ray pods only |
+| Weaviate (vector database for SAIA) | HTTP 8080, gRPC 50051. Cluster ports 7946 (also UDP), 7947, 8300, 8301 | 8080 and 50051: SAIA pods only (label `ai.splunk.com/vector-db-client: "true"`). Cluster ports: no pod |
+| Metrics | SAIA and SLIM 8088; Ray 8080, 44217, 44227; OpenTelemetry sidecar 8888 (only with `otel` on and a Splunk endpoint set) | Any pod. 8888: Ray pods only |
+| Bundled Splunk | 8000, 8088, 8089, 9997 | Any pod |
+| Splunk AI Operator | Webhook 9443 (HTTPS), metrics 8443 (HTTPS), health 8081 | Any pod. Metrics need RBAC access |
+| Other operators | KubeRay 8080, 8082; Splunk Operator 8080, 8081; NVIDIA GPU Operator 8080, DCGM 5555, exporters 9400 and 8000; cert-manager 9402 and its webhook; OpenTelemetry Operator 8443, 9443, 8081; NFD 8443 | Any pod |
+
+- **Off by default:** the Weaviate profiler (6060) and the usage reports of Ray,
+  vLLM and Weaviate to their vendors.
+- **Outbound:** SAIA and SLIM to the Splunk management port 8089; the operator,
+  the Ray pods and SAIA to the object store; the OpenTelemetry sidecar to the
+  bundled Splunk HEC port 8088, when it is on.
+- **To turn something off:** remove `saia` or `slim` from `aiPlatform.features`
+  (an empty list still deploys `saia`); set `openshift.routes.<feature>.enabled: false`
+  to delete only the Route; or set `spec.sidecars.otel: false` on the AIPlatform
+  to remove 8888. The other ports have no installer setting.
+- **Cannot be turned off:** the Ray internals and vLLM engine ports (Ray needs
+  them), the Ray client server 10001 (not used by the AI POD) and the Weaviate
+  cluster ports (not used by one replica). The NetworkPolicies limit who can
+  reach them.
+- **Inspect the configuration:** the operator logs an `operator listeners` line
+  at startup and an `AI Pod feature configuration` line for each AIPlatform and
+  spec generation. The feature line reports configured settings and operator
+  defaults. The installer lists both Route outcomes after every successful
+  `install`.
+
+```bash
+oc logs -n splunk-ai-operator-system deploy/splunk-ai-operator-controller-manager | grep -E 'operator listeners|AI Pod feature configuration'
+```
 
 ## Security and production considerations
 

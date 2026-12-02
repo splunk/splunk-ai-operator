@@ -773,10 +773,12 @@ required_ai_tier_disk_gib() {
   printf '%s\n' "$((scale_one_minimum_gib * scale_factor))"
 }
 
-# True when a named service is requested in aiPlatform.features[].
+# True when a named service is requested in aiPlatform.features[]. An empty
+# list deploys saia, as render_ai_platform_manifest does.
 openshift_feature_enabled() {
   local requested_feature="$1" names
   names=$(yq eval '.aiPlatform.features[].name // ""' "${CONFIG_FILE}" 2>/dev/null || echo "")
+  [[ -n "${names}" ]] || names="saia"
   while IFS= read -r name; do
     [[ "${name}" == "${requested_feature}" ]] && return 0
   done <<< "${names}"
@@ -3672,14 +3674,37 @@ patch_openshift_slim_public_service_workaround() {
   log "  ✓ SLIM exposed on NodePort ${slim_node_port}"
 }
 
-# True when a feature is enabled and its OpenShift Route has not been disabled.
-# Routes default to enabled to preserve the existing SAIA behavior and give SLIM
-# the same stable OpenShift-native exposure.
-openshift_route_enabled() {
-  local feature="$1" enabled
-  openshift_feature_enabled "${feature}" || return 1
-  enabled=$(yq eval ".openshift.routes.${feature}.enabled // \"true\"" "${CONFIG_FILE}" 2>/dev/null || echo "true")
-  [[ "${enabled}" == "true" ]]
+# Resolve both Route switches before cluster changes. Missing switches default
+# to enabled, and an empty feature list deploys SAIA.
+load_openshift_route_config() {
+  local config switches
+  config=$(yq eval -o=json -I=0 '{"routes": .openshift.routes, "features": .aiPlatform.features}' "${CONFIG_FILE}") || return 1
+  switches=$(jq -ers '
+    def optional_map($key):
+      if . == null then {}
+      elif type == "object" then .
+      else error($key + " must be a mapping")
+      end;
+    def route_enabled($routes; $feature):
+      ("openshift.routes." + $feature) as $key
+      | ($routes[$feature] | optional_map($key) | .enabled)
+      | if . == null or . == true or . == "true" then true
+        elif . == false or . == "false" then false
+        else error($key + ".enabled must be true or false")
+        end;
+    if length == 1 then .[0] else error("Expected one OpenShift configuration document") end
+    | (.routes | optional_map("openshift.routes")) as $routes
+    | (.features | if . == null or . == [] then ["saia"]
+       elif type == "array" and all(.[]; type == "object" and (.name | type == "string" and length > 0))
+       then map(.name)
+       else error("aiPlatform.features must be a list of named features")
+       end) as $features
+    | [("saia", "slim") as $feature
+       | route_enabled($routes; $feature) as $enabled
+       | ($enabled and ($features | index($feature) != null))]
+    | map(tostring) | join(" ")
+  ' <<< "${config}") || return 1
+  read -r OPENSHIFT_SAIA_ROUTE_ENABLED OPENSHIFT_SLIM_ROUTE_ENABLED <<< "${switches}"
 }
 
 openshift_route_host() {
@@ -3692,78 +3717,113 @@ openshift_route_host() {
   fi
 }
 
-# Create an OpenShift Route for one AI feature. The backing Services remain
-# ClusterIP by default; optional NodePort/LoadBalancer serviceTemplate settings
-# continue to work as explicit fallbacks.
-create_openshift_feature_route() {
-  local feature="$1" route_name="$2" svc_name="$3"
-  local feature_label
-  feature_label=$(printf '%s' "${feature}" | tr '[:lower:]' '[:upper:]')
+# The unlabelled installer used client-side apply with this exact manifest.
+# Require both the saved manifest and the live settings to match. Preserve
+# ambiguous or customized legacy Routes for the administrator.
+openshift_route_owned() {
+  local route_name="$1" svc_name="$2"
+  jq -r --arg name "${route_name}" --arg namespace "${AI_NS}" --arg service "${svc_name}" '
+    "kubectl.kubernetes.io/last-applied-configuration" as $applied
+    | {"haproxy.router.openshift.io/timeout": "600s",
+       "haproxy.router.openshift.io/response-buffering": "disabled"} as $annotations
+    | (.metadata.labels // {}) as $labels
+    | if (.metadata.ownerReferences // [] | length) > 0 then false
+      elif $labels["app.kubernetes.io/managed-by"] == "splunk-ai-installer" then true
+      elif $labels != {} then false
+      else
+        . as $route
+        | (try (.metadata.annotations[$applied] | fromjson) catch null) as $legacy
+        | (.spec.host // "") as $host
+        | {host: $host, to: {kind: "Service", name: $service}, port: {targetPort: 8080}} as $spec
+        | $host != ""
+          and $legacy == {apiVersion: "route.openshift.io/v1", kind: "Route",
+                          metadata: {name: $name, namespace: $namespace, annotations: $annotations},
+                          spec: $spec}
+          and ($route.metadata.annotations | del(.[$applied])) == $annotations
+          and ($route.spec | del(.to.weight, .wildcardPolicy)) == $spec
+          and ($route.spec.to.weight // 100) == 100
+          and ($route.spec.wildcardPolicy // "None") == "None"
+      end
+  '
+}
 
-  # Re-attempt ingress domain detection in case it was unavailable during load_config.
+# Reconcile one of the two fixed Route names and return its observed state and
+# installer-managed URL for the install summary.
+reconcile_openshift_feature_route() {
+  local feature="$1" enabled="$2"
+  local service="${AI_PLATFORM_NAME}-${feature}-${feature}-service"
+  local route_json owned host manifest current
+  OPENSHIFT_ROUTE_URL=""
+
+  route_json=$(oc get route "${feature}" -n "${AI_NS}" --ignore-not-found -o json) || return 1
+  if [[ -n "${route_json}" ]]; then
+    owned=$(openshift_route_owned "${feature}" "${service}" <<< "${route_json}") || return 1
+    if [[ "${owned}" != "true" ]]; then
+      host=$(jq -r '.spec.host // empty' <<< "${route_json}") || return 1
+      OPENSHIFT_ROUTE_STATE="existing Route retained${host:+ at ${host}} (installer ownership unconfirmed)"
+      warn "Keeping Route ${AI_NS}/${feature}. ${OPENSHIFT_ROUTE_STATE}"
+      return 0
+    fi
+  fi
+
+  if [[ "${enabled}" == "false" ]]; then
+    if [[ -z "${route_json}" ]]; then
+      OPENSHIFT_ROUTE_STATE="disabled, no Route"
+      return 0
+    fi
+    # Prevent deleting a Route replaced or changed since the ownership check.
+    manifest=$(jq -ec '{apiVersion: "v1", kind: "DeleteOptions",
+      preconditions: {uid: .metadata.uid, resourceVersion: .metadata.resourceVersion}}
+      | select(.preconditions.uid and .preconditions.resourceVersion)' <<< "${route_json}") || return 1
+    oc delete --raw "/apis/route.openshift.io/v1/namespaces/${AI_NS}/routes/${feature}" -f - \
+      <<< "${manifest}" >/dev/null || return 1
+    current=$(oc get route "${feature}" -n "${AI_NS}" --ignore-not-found -o json) || return 1
+    if [[ -n "${current}" ]]; then
+      host=$(jq -r '.spec.host // empty' <<< "${current}") || return 1
+      OPENSHIFT_ROUTE_STATE="Route still present${host:+ at ${host}} after delete request"
+      warn "${AI_NS}/${feature} ${OPENSHIFT_ROUTE_STATE}"
+    else
+      OPENSHIFT_ROUTE_STATE="disabled, installer Route deleted"
+    fi
+    return 0
+  fi
+
   if [[ -z "${INGRESS_DOMAIN:-}" ]]; then
     INGRESS_DOMAIN=$(oc get ingresscontroller default -n openshift-ingress-operator \
       -o jsonpath='{.status.domain}' 2>/dev/null || echo "")
   fi
-
-  local route_host
-  route_host=$(openshift_route_host "${feature}")
-  if [[ -z "${route_host}" ]]; then
-    warn "Could not determine a host for the ${feature_label} Route"
+  host=$(openshift_route_host "${feature}") || return 1
+  if [[ -z "${host}" ]]; then
     warn "Set openshift.ingressDomain or openshift.routes.${feature}.host in ${CONFIG_FILE}"
     return 1
   fi
 
-  log "Creating ${feature_label} Route: http://${route_host} ..."
-
-  # Create the Route immediately — do not wait for the feature Service to exist.
-  # An OpenShift Route does not require its backend Service to be present at
-  # creation time: the router resolves the backend dynamically and returns 503
-  # until the service's endpoints appear, then serves traffic automatically.
-  # The operator can take time to create feature Services, so blocking on them
-  # here can leave an otherwise healthy deployment without its configured
-  # external endpoint.
-  if ! oc apply -f - <<EOF
-apiVersion: route.openshift.io/v1
-kind: Route
-metadata:
-  name: ${route_name}
-  namespace: ${AI_NS}
-  annotations:
-    haproxy.router.openshift.io/timeout: "600s"
-    haproxy.router.openshift.io/response-buffering: "disabled"
-spec:
-  host: ${route_host}
-  to:
-    kind: Service
-    name: ${svc_name}
-  port:
-    targetPort: 8080
-EOF
-  then
-    warn "Failed to create ${feature_label} Route ${AI_NS}/${route_name}"
-    return 1
+  manifest=$(jq -nc --arg name "${feature}" --arg namespace "${AI_NS}" --arg host "${host}" --arg service "${service}" '
+    {apiVersion: "route.openshift.io/v1", kind: "Route",
+     metadata: {name: $name, namespace: $namespace,
+       labels: {"app.kubernetes.io/managed-by": "splunk-ai-installer"},
+       annotations: {"haproxy.router.openshift.io/timeout": "600s",
+                     "haproxy.router.openshift.io/response-buffering": "disabled"}},
+     spec: {host: $host, to: {kind: "Service", name: $service}, port: {targetPort: 8080}}}
+  ') || return 1
+  if [[ -z "${route_json}" ]]; then
+    # Create can register a Route before the backing Service becomes Ready.
+    # It fails if another controller creates the Route after our lookup.
+    current=$(oc create -f - -o json <<< "${manifest}") || return 1
+  else
+    manifest=$(jq -ec --argjson desired "${manifest}" '
+      select(.metadata.resourceVersion) | {
+        metadata: (($desired.metadata | del(.name, .namespace)) + {resourceVersion: .metadata.resourceVersion}),
+        spec: $desired.spec
+      }
+    ' <<< "${route_json}") || return 1
+    current=$(oc patch route "${feature}" -n "${AI_NS}" --type=merge -p "${manifest}" -o json) || return 1
   fi
-
-  # Confirm the Route object now exists so a silent apply failure can't pass as success.
-  if ! oc get route "${route_name}" -n "${AI_NS}" >/dev/null 2>&1; then
-    warn "${feature_label} Route apply reported success but ${AI_NS}/${route_name} is not present"
-    return 1
-  fi
-
-  log "  ✓ ${feature_label} Route created: http://${route_host}"
-  log "    (Returns 503 until the ${feature_label} service endpoints come up — this is expected"
-  log "     while the operator finishes reconciling; it self-heals, no rerun needed.)"
-}
-
-create_saia_route() {
-  create_openshift_feature_route \
-    saia saia "${AI_PLATFORM_NAME}-saia-saia-service"
-}
-
-create_slim_route() {
-  create_openshift_feature_route \
-    slim slim "${AI_PLATFORM_NAME}-slim-slim-service"
+  OPENSHIFT_ROUTE_URL=$(jq -er '
+    select(.spec.host | type == "string" and length > 0)
+    | (if .spec.tls then "https://" else "http://" end) + .spec.host
+  ' <<< "${current}") || return 1
+  OPENSHIFT_ROUTE_STATE="enabled, ${OPENSHIFT_ROUTE_URL}"
 }
 
 # Return the model-artifact profile used by an accelerator. Keep this selection
@@ -4159,6 +4219,7 @@ main_install() {
   [[ "${SILENT_INSTALL}" == "true" ]] && AUTO_APPROVE=true
 
   load_config
+  load_openshift_route_config || err "Invalid OpenShift Route configuration in ${CONFIG_FILE}"
   require_object_store_credentials
   validate_image_config
   configure_images
@@ -4258,20 +4319,25 @@ main_install() {
   patch_openshift_slim_public_service_workaround
   step_ok
 
+  local saia_url slim_url saia_route_state slim_route_state
   step_start "SAIA Route"
-  if openshift_route_enabled saia; then
-    create_saia_route
+  reconcile_openshift_feature_route saia "${OPENSHIFT_SAIA_ROUTE_ENABLED}" || err "Could not reconcile the SAIA Route"
+  saia_url="${OPENSHIFT_ROUTE_URL}"
+  saia_route_state="${OPENSHIFT_ROUTE_STATE}"
+  if [[ -n "${saia_url}" ]]; then
     step_ok
   else
-    step_skip "disabled"
+    step_skip "${saia_route_state}"
   fi
 
   step_start "SLIM Route"
-  if openshift_route_enabled slim; then
-    create_slim_route
+  reconcile_openshift_feature_route slim "${OPENSHIFT_SLIM_ROUTE_ENABLED}" || err "Could not reconcile the SLIM Route"
+  slim_url="${OPENSHIFT_ROUTE_URL}"
+  slim_route_state="${OPENSHIFT_ROUTE_STATE}"
+  if [[ -n "${slim_url}" ]]; then
     step_ok
   else
-    step_skip "disabled"
+    step_skip "${slim_route_state}"
   fi
 
   step_start "Platform readiness"
@@ -4290,17 +4356,13 @@ main_install() {
 
   show_step_summary
 
-  local saia_url="" slim_url=""
-  if openshift_route_enabled saia; then
-    saia_url="http://$(openshift_route_host saia)"
-  fi
-  if openshift_route_enabled slim; then
-    slim_url="http://$(openshift_route_host slim)/tenant/slim-api/v1alpha1"
-  fi
-
   log "============================================"
   log " Install complete"
   log "============================================"
+  log ""
+  log "External Routes (openshift.routes.<feature>.enabled):"
+  log "  SAIA: ${saia_route_state}"
+  log "  SLIM: ${slim_route_state}"
   log ""
   log "Next steps:"
   log "  1. Verify resources:"
@@ -4317,7 +4379,7 @@ main_install() {
   if [[ -n "$slim_url" ]]; then
   log ""
   log "  SLIM API URL (use this in AITK setup):"
-  log "     ${slim_url}"
+  log "     ${slim_url}/tenant/slim-api/v1alpha1"
   fi
   log ""
   log "Log file: ${LOG_FILE}"
@@ -4629,7 +4691,9 @@ diagnose() {
 # preflight phase because some air-gap settings are converged by install first.
 validate_config() {
   need yq
+  need jq
   load_config
+  load_openshift_route_config || err "Invalid OpenShift Route configuration in ${CONFIG_FILE}"
 
   echo -e "\n\033[1;34m[VALIDATE]\033[0m Checking configuration completeness...\n" >&2
   local errors=0 warnings=0
@@ -4925,6 +4989,7 @@ delegate_airgap_install_if_needed() {
   [[ "$(uname -s)" == "Linux" ]] \
     || err "OpenShift air-gap installation requires a Linux installer machine because Red Hat oc-mirror is Linux-only."
   load_config
+  load_openshift_route_config || err "Invalid OpenShift Route configuration in ${CONFIG_FILE}"
   require_object_store_credentials
   configure_openshift_insecure_endpoints "${CONFIG_FILE}" \
     || err "Could not configure OpenShift insecure registry/object-store access"

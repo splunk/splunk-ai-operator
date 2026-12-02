@@ -25,9 +25,8 @@ import (
 // so the only way for a person to reach these endpoints is `oc port-forward` or
 // `oc exec`, which the Kubernetes API server audit log records with the user.
 //
-// Scoped interfaces stay reachable: Ray Serve (8000) is the model-inference
-// API used by SAIA, SLIM and the optional Ingress, and the metrics ports are
-// read-only Prometheus endpoints.
+// Ray Serve (8000) has no authentication either, so only its callers can reach
+// it (CCF-18273, CCF-18209). The read-only metrics ports stay open.
 const (
 	// KubeRay must reach the Ray dashboard to manage the RayService. The
 	// cluster-setup installers put KubeRay in ray-system. The Helm chart
@@ -37,6 +36,11 @@ const (
 	// kubeRayOperatorPodName is the app.kubernetes.io/name label of the
 	// KubeRay operator pod (upstream kuberay-operator Helm chart).
 	kubeRayOperatorPodName = "kuberay-operator"
+
+	// Namespace of a non-OpenShift Ingress controller (Helm: ingressControllerNamespace).
+	ingressControllerNamespaceEnv = "INGRESS_CONTROLLER_NAMESPACE"
+	// Namespace label of the OpenShift router.
+	openShiftIngressPolicyGroupLabel = "policy-group.network.openshift.io/ingress"
 
 	rayServePort      = 8000
 	rayDashboardPort  = 8265
@@ -78,8 +82,50 @@ func tcpPort(port int32) networkingv1.NetworkPolicyPort {
 	return networkingv1.NetworkPolicyPort{Protocol: &proto, Port: &p}
 }
 
+// kubeRayOperatorPeer selects the KubeRay operator pod.
+func kubeRayOperatorPeer() networkingv1.NetworkPolicyPeer {
+	return networkingv1.NetworkPolicyPeer{
+		NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+			"kubernetes.io/metadata.name": kubeRayNamespace(),
+		}},
+		PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+			"app.kubernetes.io/name": kubeRayOperatorPodName,
+		}},
+	}
+}
+
+func ingressEnabled(p *aiApi.AIPlatform) bool {
+	return p.Spec.Ingress != nil && p.Spec.Ingress.Enabled
+}
+
+// rayServePeers returns the callers of Ray Serve: pods in the AIPlatform
+// namespace (SAIA, SLIM), the KubeRay operator (it checks :8000/-/healthz), and
+// with spec.ingress, the Ingress controller.
+func rayServePeers(p *aiApi.AIPlatform) []networkingv1.NetworkPolicyPeer {
+	peers := []networkingv1.NetworkPolicyPeer{
+		{PodSelector: &metav1.LabelSelector{}},
+		kubeRayOperatorPeer(),
+	}
+	if !ingressEnabled(p) {
+		return peers
+	}
+	peers = append(peers, networkingv1.NetworkPolicyPeer{
+		NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+			openShiftIngressPolicyGroupLabel: "",
+		}},
+	})
+	if ns := os.Getenv(ingressControllerNamespaceEnv); ns != "" {
+		peers = append(peers, networkingv1.NetworkPolicyPeer{
+			NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
+				"kubernetes.io/metadata.name": ns,
+			}},
+		})
+	}
+	return peers
+}
+
 // buildRayNetworkPolicySpec returns the ingress rules for all Ray pods.
-func buildRayNetworkPolicySpec() networkingv1.NetworkPolicySpec {
+func buildRayNetworkPolicySpec(p *aiApi.AIPlatform) networkingv1.NetworkPolicySpec {
 	return networkingv1.NetworkPolicySpec{
 		PodSelector: metav1.LabelSelector{MatchLabels: rayNodeLabels},
 		PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
@@ -96,25 +142,21 @@ func buildRayNetworkPolicySpec() networkingv1.NetworkPolicySpec {
 				// The KubeRay operator reads and updates Serve applications
 				// through the dashboard API (GET /api/serve/applications/
 				// every few seconds). No other pod may use port 8265.
-				From: []networkingv1.NetworkPolicyPeer{{
-					NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
-						"kubernetes.io/metadata.name": kubeRayNamespace(),
-					}},
-					PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
-						"app.kubernetes.io/name": kubeRayOperatorPodName,
-					}},
-				}},
+				From:  []networkingv1.NetworkPolicyPeer{kubeRayOperatorPeer()},
 				Ports: []networkingv1.NetworkPolicyPort{tcpPort(rayDashboardPort)},
 			},
 			{
-				// Scoped interfaces, open to any peer: Ray Serve (SAIA, SLIM,
-				// Ingress controller) and the read-only metrics endpoints.
+				// The read-only metrics endpoints stay open to any peer.
 				Ports: []networkingv1.NetworkPolicyPort{
-					tcpPort(rayServePort),
 					tcpPort(rayMetricsPort),
 					tcpPort(rayASMetricsPort),
 					tcpPort(rayDashMetricPort),
 				},
+			},
+			{
+				// Ray Serve: only its callers (see rayServePeers).
+				From:  rayServePeers(p),
+				Ports: []networkingv1.NetworkPolicyPort{tcpPort(rayServePort)},
 			},
 		},
 	}
@@ -145,7 +187,7 @@ func buildWeaviateNetworkPolicySpec(p *aiApi.AIPlatform) networkingv1.NetworkPol
 // network access to the Ray and Weaviate trusted-access endpoints.
 func (r *AIPlatformReconciler) ReconcileNetworkPolicies(ctx context.Context, p *aiApi.AIPlatform) error {
 	policies := map[string]networkingv1.NetworkPolicySpec{
-		rayNetworkPolicyName(p):      buildRayNetworkPolicySpec(),
+		rayNetworkPolicyName(p):      buildRayNetworkPolicySpec(p),
 		weaviateNetworkPolicyName(p): buildWeaviateNetworkPolicySpec(p),
 	}
 
@@ -168,6 +210,12 @@ func (r *AIPlatformReconciler) ReconcileNetworkPolicies(ctx context.Context, p *
 		}
 		if op == controllerutil.OperationResultCreated {
 			r.Recorder.Eventf(p, corev1.EventTypeNormal, "NetworkPolicyCreated", "Created NetworkPolicy %s", name)
+		}
+		if name == rayNetworkPolicyName(p) && op != controllerutil.OperationResultNone &&
+			ingressEnabled(p) && os.Getenv(ingressControllerNamespaceEnv) == "" {
+			r.Recorder.Eventf(p, corev1.EventTypeWarning, "IngressControllerNamespaceNotSet",
+				"spec.ingress is enabled but %s is not set, so only the OpenShift router can reach Ray Serve (port %d)",
+				ingressControllerNamespaceEnv, rayServePort)
 		}
 	}
 	return nil

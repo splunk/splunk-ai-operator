@@ -69,6 +69,12 @@ spec:
           - name: KUBERAY_OPERATOR_NAMESPACE
             value: {{ .Release.Namespace }}
           {{- end }}
+          {{- with .Values.ingressControllerNamespace }}
+          # When an AIPlatform enables spec.ingress, the Ray NetworkPolicy
+          # admits this Ingress controller namespace to Ray Serve (port 8000).
+          - name: INGRESS_CONTROLLER_NAMESPACE
+            value: {{ . | quote }}
+          {{- end }}
           - name: POD_NAME
             valueFrom:
               fieldRef:

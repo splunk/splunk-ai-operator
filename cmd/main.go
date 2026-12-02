@@ -285,6 +285,10 @@ func main() {
 		os.Exit(1)
 	}
 
+	// FR7 boot-time log of the operator's listeners (CCF-18273).
+	setupLog.Info("operator listeners", operatorListenerFields(os.Getenv("ENABLE_WEBHOOKS") != "false",
+		metricsAddr, secureMetrics, probeAddr, enableHTTP2, enableLeaderElection)...)
+
 	setupLog.Info("starting manager")
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		setupLog.Error(err, "problem running manager")
@@ -302,5 +306,34 @@ func parseMode(flagVal string) config.OperatorMode {
 		return config.ModeSimulate
 	default:
 		return config.ModeNormal
+	}
+}
+
+// operatorListenerFields returns the key/value pairs of the listener line.
+// An address of "0" turns a server off.
+func operatorListenerFields(webhooksEnabled bool, metricsAddr string, secureMetrics bool,
+	probeAddr string, enableHTTP2, enableLeaderElection bool) []any {
+	webhooks := "off"
+	if webhooksEnabled {
+		webhooks = ":9443 (HTTPS)"
+	}
+	metrics := "off"
+	if metricsAddr != "0" {
+		metrics = metricsAddr + " (HTTP)"
+		if secureMetrics {
+			metrics = metricsAddr + " (HTTPS, authentication and authorization required)"
+		}
+	}
+	probe := "off"
+	if probeAddr != "0" && probeAddr != "" {
+		probe = probeAddr + " (HTTP, /healthz and /readyz)"
+	}
+	return []any{
+		"webhookServer", webhooks,
+		"metricsServer", metrics,
+		"healthProbe", probe,
+		"http2", enableHTTP2,
+		"leaderElection", enableLeaderElection,
+		"pprof", "off",
 	}
 }

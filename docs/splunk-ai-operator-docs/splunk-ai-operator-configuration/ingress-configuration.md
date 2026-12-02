@@ -158,6 +158,10 @@ The operator automatically routes paths to the appropriate service based on the 
 | `/dashboard` | Ray Dashboard | 8265 | Monitoring UI |
 | `/weaviate` | Weaviate | 80 | Vector database API |
 
+The operator's NetworkPolicies let the Ingress controller reach only Ray Serve,
+so only the `/` path works through the Ingress. See
+[Network access from the Ingress controller](#network-access-from-the-ingress-controller).
+
 ### Custom Path Examples
 
 ```yaml
@@ -351,6 +355,40 @@ spec:
 
 Or simply omit the `ingress` field entirely.
 
+## Network access from the Ingress controller
+
+The operator creates the NetworkPolicy `<platform-name>-ray-trusted-access` for
+the Ray head and worker pods. Ray Serve (port 8000) does not authenticate
+callers, so the policy admits only these peers to it:
+
+- pods in the AIPlatform namespace, such as SAIA and SLIM;
+- the KubeRay operator, which checks the Serve proxy of the Ray head pod;
+- only when `spec.ingress.enabled` is `true`, the Ingress controller:
+  - the OpenShift router, by the `policy-group.network.openshift.io/ingress: ""`
+    namespace label;
+  - pods in the namespace set in the operator's `INGRESS_CONTROLLER_NAMESPACE`
+    environment variable.
+
+For an Ingress controller other than the OpenShift router, set
+`ingressControllerNamespace` in the values of the `splunk-ai-operator` Helm
+chart, for example:
+
+```yaml
+ingressControllerNamespace: ingress-nginx
+```
+
+If `spec.ingress` is enabled and this variable is not set, the operator emits an
+`IngressControllerNamespaceNotSet` Warning event when it creates or updates the
+policy. On a platform other than OpenShift, requests through the Ingress then
+fail, typically with 504 Gateway Timeout.
+
+The Ingress can't reach the Ray dashboard or Weaviate. The operator's
+NetworkPolicies admit the KubeRay operator and Ray pods in the AIPlatform
+namespace to the Ray dashboard (port 8265), and only pods labelled
+`ai.splunk.com/vector-db-client: "true"` (the SAIA pods) to Weaviate.
+Thus the `/dashboard` and `/weaviate` paths do not
+reach their backends. Use `kubectl port-forward` to reach them.
+
 ## Events
 
 The operator emits the following events for Ingress management:
@@ -360,6 +398,7 @@ The operator emits the following events for Ingress management:
 | `IngressCreating` | Normal | Starting to create Ingress resource |
 | `IngressCreated` | Normal | Ingress resource created successfully |
 | `IngressCreationFailed` | Warning | Failed to create/update Ingress |
+| `IngressControllerNamespaceNotSet` | Warning | `spec.ingress` is enabled, but `INGRESS_CONTROLLER_NAMESPACE` is not set, so only the OpenShift router can reach Ray Serve |
 
 ## Troubleshooting
 
@@ -398,6 +437,9 @@ kubectl get events -n ai-platform --field-selector involvedObject.name=<platform
 - Check cert-manager logs for certificate issuance errors
 
 **Issue**: 502/504 Gateway errors
+- Check that the Ray NetworkPolicy admits your Ingress controller:
+  `kubectl get networkpolicy <platform-name>-ray-trusted-access -n ai-platform -o yaml`.
+  See [Network access from the Ingress controller](#network-access-from-the-ingress-controller).
 - Check Ray Serve service is ready: `kubectl get svc <platform-name>-serve -n ai-platform`
 - Increase timeout annotations (see NGINX example above)
 - Check Ray Serve pod logs for application errors
@@ -417,7 +459,7 @@ kubectl get events -n ai-platform --field-selector involvedObject.name=<platform
 - **Use authentication** - Add auth annotations for your Ingress controller
 - **Restrict Weaviate access** - Consider internal-only access for the vector database
 - **Enable SSL/TLS** - Always encrypt traffic in production
-- **Use network policies** - Restrict which pods can access Ray services
+- **Network policies** - The operator limits which pods can reach Ray and Weaviate; see [Network access from the Ingress controller](#network-access-from-the-ingress-controller)
 
 ## Example: Production Setup
 
