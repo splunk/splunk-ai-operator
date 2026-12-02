@@ -111,7 +111,11 @@ After the deletion, that command finds nothing within a few seconds (Pods finish
 terminating shortly after). Every item in the customer-managed table is still present.
 The checkpoint records read back unchanged: query them with the application's usual
 PostgreSQL client and the checkpoint Secret's credentials. The operator logs no Secret
-value.
+value, and no error for the removed AIServices: an AIService whose owning platform is
+gone, or no longer declares its feature, is left to pruning and garbage collection
+without running a stage or writing status (MPR-284 and MPR-288). This includes the short
+window after a platform deleted with background propagation, before garbage collection marks its
+children.
 
 ## Troubleshooting
 

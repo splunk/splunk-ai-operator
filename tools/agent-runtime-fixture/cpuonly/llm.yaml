@@ -1,0 +1,36 @@
+# Internal CPU LLM: llama.cpp OpenAI-compatible server. The model is a read-only image volume
+# (Kubernetes ImageVolume, GA in 1.35+, containerd 2.1+); nothing is downloaded at runtime.
+apiVersion: v1
+kind: Service
+metadata: {name: cpu-llm, namespace: @CPU_NS@}
+spec:
+  selector: {app: cpu-llm}
+  ports: [{name: http, port: 8080, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: cpu-llm, namespace: @CPU_NS@}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: cpu-llm}}
+  template:
+    metadata: {labels: {app: cpu-llm}}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: @LLM_NODE@}
+      imagePullSecrets: [{name: ecr-registry-secret}]
+      containers:
+      - name: llama-server
+        image: @LLAMA_IMAGE@
+        imagePullPolicy: IfNotPresent
+        # Qwen3 thinking must be switched off in the chat template; --reasoning-budget 0 does not stop it.
+        args: [-m, /models/@MODEL_FILE@, --alias, @MODEL_ALIAS@, --host, 0.0.0.0, --port, "8080",
+               --jinja, --chat-template-kwargs, '{"enable_thinking":false}', --reasoning-format, deepseek,
+               -c, "16384", -t, "6", --parallel, "1", --no-webui]
+        ports: [{containerPort: 8080}]
+        readinessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 5, failureThreshold: 60}
+        resources: {requests: {cpu: "6", memory: 6Gi}, limits: {cpu: "8", memory: 10Gi}}
+        volumeMounts: [{name: model, mountPath: /models, readOnly: true}]
+      volumes:
+      - name: model
+        image: {reference: "@MODEL_IMAGE@", pullPolicy: IfNotPresent}

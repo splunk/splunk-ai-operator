@@ -11,6 +11,7 @@ import (
 	"github.com/splunk/splunk-ai-operator/pkg/ai/features/agentruntime"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -212,3 +213,81 @@ func prepareManagedSLIMStabilityFixture(slim *aiv1.AIService, profile aiv1.AIPla
 		CACertRef:      &corev1.LocalObjectReference{Name: ca.Name},
 	}
 }
+
+// MPR-288: the platform's change can reach a generated SLIM AIService before it has a
+// deletion timestamp. Envtest runs no garbage collector, so the child stays in place,
+// which reproduces that window. The reconcile must end without an error, a write or an event.
+var _ = Describe("SLIM AIService removed by its platform", func() {
+	DescribeTable("is left to pruning and garbage collection without errors, writes or events", func(deletePlatform bool) {
+		GinkgoT().Setenv("RELATED_IMAGE_SLIM_API", "example.invalid/slim:test")
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "slim-removed-"}}
+		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
+		storage := aiv1.ObjectStorageSpec{Path: "s3://slim-fixture/tasks", Region: "us-west-2"}
+		platform := &aiv1.AIPlatform{
+			ObjectMeta: metav1.ObjectMeta{Name: "removed-fixture", Namespace: ns.Name},
+			Spec: aiv1.AIPlatformSpec{
+				Profile: aiv1.AIPlatformProfileCPUOnly, ObjectStorage: storage,
+				Features: []aiv1.FeatureSpec{{Name: "slim"}, {Name: "agentruntime", Provider: "mltk", NetworkPolicy: agentRuntimePolicyForControllerTest()}},
+			},
+		}
+		Expect(k8sClient.Create(ctx, platform)).To(Succeed())
+		ai := &aiv1.AIService{
+			ObjectMeta: metav1.ObjectMeta{Name: platform.Name + "-slim", Namespace: ns.Name},
+			Spec: aiv1.AIServiceSpec{
+				Feature: aiv1.FeatureSpec{Name: "slim"}, TaskVolume: storage,
+				AIPlatformRef: corev1.ObjectReference{Name: platform.Name, Namespace: ns.Name},
+			},
+		}
+		Expect(controllerutil.SetControllerReference(platform, ai, k8sClient.Scheme())).To(Succeed())
+		Expect(k8sClient.Create(ctx, ai)).To(Succeed())
+
+		if deletePlatform {
+			Expect(k8sClient.Delete(ctx, platform)).To(Succeed())
+			Eventually(func() bool {
+				return apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(platform), &aiv1.AIPlatform{}))
+			}).Should(BeTrue())
+		} else {
+			platform.Spec.Features = nil
+			Expect(k8sClient.Update(ctx, platform)).To(Succeed())
+		}
+
+		var writes []string
+		api, err := client.NewWithWatch(cfg, client.Options{Scheme: k8sClient.Scheme()})
+		Expect(err).NotTo(HaveOccurred())
+		counted := interceptor.NewClient(api, interceptor.Funcs{
+			Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				writes = append(writes, fmt.Sprintf("create %T/%s", obj, obj.GetName()))
+				return c.Create(ctx, obj, opts...)
+			},
+			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+				writes = append(writes, fmt.Sprintf("update %T/%s", obj, obj.GetName()))
+				return c.Update(ctx, obj, opts...)
+			},
+			Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+				writes = append(writes, fmt.Sprintf("patch %T/%s", obj, obj.GetName()))
+				return c.Patch(ctx, obj, patch, opts...)
+			},
+			SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+				writes = append(writes, fmt.Sprintf("update %T/%s/%s", obj, obj.GetName(), sub))
+				return c.SubResource(sub).Update(ctx, obj, opts...)
+			},
+		})
+		recorder := record.NewFakeRecorder(10)
+		r := &AIServiceReconciler{Client: counted, Scheme: k8sClient.Scheme(), Recorder: recorder}
+		for range 2 {
+			result, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(ai)})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result).To(Equal(ctrl.Result{}))
+		}
+		Expect(writes).To(BeEmpty())
+		Expect(recorder.Events).To(BeEmpty())
+		Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(ai), ai)).To(Succeed())
+		Expect(ai.Status.Conditions).To(BeEmpty())
+		var deployments appsv1.DeploymentList
+		Expect(k8sClient.List(ctx, &deployments, client.InNamespace(ns.Name))).To(Succeed())
+		Expect(deployments.Items).To(BeEmpty())
+	},
+		Entry("feature removed from the platform", false),
+		Entry("platform deleted", true),
+	)
+})

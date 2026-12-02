@@ -1,0 +1,230 @@
+# MPR-196 initial evidence runs on fullfeature-dev, 2026-11-30 (first fixture build; probes then used earliest_time -24h).
+# They include the network least-privilege observations: from the cpuOnly AgentRuntime only its declared peers connect.
+
+################################################################ fullfeature (ai-platform), 11:23 UTC
+
+######## 0. Time and cluster
+Mon Nov 30 11:23:01 UTC 2026
+NAME STATUS VERSION
+ip-10-0-39-100 Ready v1.36.3+k0s
+ip-10-0-39-102 Ready v1.36.3+k0s
+ip-10-0-39-12 Ready v1.36.3+k0s
+ip-10-0-39-38 Ready v1.36.3+k0s
+
+######## 1. Running images (operator + AI Tier workloads)
+splunk-ai-operator-controller-manager	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/splunk-ai-operator@sha256:816375cb0e83f6328fdf561e1af0f3a11c532b4f2cb935cc8e3591fe72a076ba
+fullfeature-dev-ai-platform-agentruntime-mltk-agentruntime2kkkv	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423 
+fullfeature-dev-ai-platform-agentruntime-mltk-schema-4f8a7tmjgk	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987 
+fullfeature-dev-ai-platform-agentruntime-mltk-schema-ea31fvtcpr	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987 
+fullfeature-dev-ai-platform-slim-slim-deployment-54bdf8694t97gm	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c 
+RELATED_IMAGE_SPLUNK_ENTERPRISE=splunk/splunk:10.2.0-dev1
+RELATED_IMAGE_RAY_HEAD=docker.io/splunk/ai-tier-ray-head@sha256:df2eacb12f5d09625760c04b4c6862a0c6729ebcdc12fdb1597051a4f56e5390
+RELATED_IMAGE_RAY_WORKER=docker.io/splunk/ai-tier-ray-worker@sha256:5c82ec1c6b5b8b8dbd270aad9ac5f3b4efb3f355c0773152b7bd6aa8bd6c6458
+RELATED_IMAGE_WEAVIATE=docker.io/semitechnologies/weaviate:stable-v1.28-007846a
+RELATED_IMAGE_SAIA_API=localhost/ai-tier-saia-api:fullfeature-gpt20b-20261116
+RELATED_IMAGE_SLIM_API=658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c
+RELATED_IMAGE_AGENT_RUNTIME_BASE=658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+RELATED_IMAGE_AGENT_RUNTIME_SCHEMA_SETUP=658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
+RELATED_IMAGE_AGENT_RUNTIME_PROVIDER_MLTK=658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:4fa619819ffff6efd8524b6f12c3857f4bce93ef183baf3ea6a9bb3c266ba021
+RELATED_IMAGE_POST_INSTALL_HOOK=docker.io/splunk/ai-tier-saia-data-loader@sha256:72c106655be95039dec46132886bb5ef33a5be035b079be741429d123946e83e
+RELATED_IMAGE_FLUENT_BIT=docker.io/fluent/fluent-bit:1.9.6
+RELATED_IMAGE_OTEL_COLLECTOR=docker.io/otel/opentelemetry-collector-contrib:0.122.1
+RELATED_IMAGE_NGINX=docker.io/library/nginx:1.27-alpine
+RELATED_IMAGE_AGENT_RUNTIME_BASE_V2_0_0=658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+RELATED_IMAGE_SAIA_API_V2=docker.io/splunk/ai-tier-saia-api-v2@sha256:f18fbbf8d2b338508c8d863c6d74031da69c24ef14eed9da41faeee24172ac8b
+
+######## 2. Platform and service health
+NAME                                                   PROFILE       READY   RAYSERVICE   VECTORDB   AGE
+aiplatform.ai.splunk.com/fullfeature-dev-ai-platform   fullfeature   True    True         True       14d
+
+NAME                                                                    READY   REPLICAS   PLATFORM                      AGE
+aiservice.ai.splunk.com/fullfeature-dev-ai-platform-agentruntime-mltk   True    1          fullfeature-dev-ai-platform   14d
+aiservice.ai.splunk.com/fullfeature-dev-ai-platform-saia                True    1          fullfeature-dev-ai-platform   14d
+aiservice.ai.splunk.com/fullfeature-dev-ai-platform-slim                True    1          fullfeature-dev-ai-platform   14d
+NAME                                                              READY   STATUS      RESTARTS   AGE     IP               NODE             NOMINATED NODE   READINESS GATES
+fullfeature-dev-ai-platform-agentruntime-mltk-agentruntime2kkkv   1/1     Running     0          163m    10.244.253.191   ip-10-0-39-102   <none>           <none>
+fullfeature-dev-ai-platform-agentruntime-mltk-schema-4f8a7tmjgk   0/1     Completed   0          168m    10.244.87.188    ip-10-0-39-100   <none>           <none>
+fullfeature-dev-ai-platform-agentruntime-mltk-schema-ea31fvtcpr   0/1     Completed   0          6h32m   10.244.87.182    ip-10-0-39-100   <none>           <none>
+fullfeature-dev-ai-platform-slim-slim-deployment-54bdf8694t97gm   1/1     Running     0          164m    10.244.87.134    ip-10-0-39-100   <none>           <none>
+splunk-splunk-standalone-standalone-0                             1/1     Running     0          14d     10.244.253.142   ip-10-0-39-102   <none>           <none>
+fullfeature-dev-ai-platform-agentruntime-mltk	Ready=True	Available
+fullfeature-dev-ai-platform-agentruntime-mltk	AgentRuntimeNetworkPolicyReady=True	Reconciled
+fullfeature-dev-ai-platform-saia	Ready=True	AllReconciled
+fullfeature-dev-ai-platform-slim	Ready=True	AllReconciled
+fullfeature-dev-ai-platform-slim	AgentRouteAvailable=True	EndpointAvailable
+
+######## 3. Runtime NetworkPolicy and PDB
+NAME                                                                                           POD-SELECTOR                                                                                                AGE
+networkpolicy.networking.k8s.io/fullfeature-dev-ai-platform-agentruntime-mltk-network          app=fullfeature-dev-ai-platform-agentruntime-mltk,component=fullfeature-dev-ai-platform-agentruntime-mltk   164m
+networkpolicy.networking.k8s.io/fullfeature-dev-ai-platform-agentruntime-mltk-schema-network   app=fullfeature-dev-ai-platform-agentruntime-mltk,component=agentruntime-schema-setup                       164m
+NAME                                                                                        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+poddisruptionbudget.policy/fullfeature-dev-ai-platform-agentruntime-mltk-agentruntime-pdb   N/A             1                 1                     163m
+
+######## 4. Runtime loader env
+AGENT_LOADERS={"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}
+AGENT_MODULE=agentcore_operations.loader:MLTKAgentLoader
+
+######## 5. Air-gap: public egress from the runtime pod (expect blocked)
+https://pypi.org/simple/ -> BLOCKED: URLError <urlopen error [Errno 101] Network is unreachable>
+https://api.openai.com/v1/models -> BLOCKED: URLError <urlopen error [Errno 101] Network is unreachable>
+http://1.1.1.1 -> BLOCKED: URLError <urlopen error timed out>
+
+######## 6. Hosted LLM from the runtime pod (gpt_oss_20b via Ray Serve)
+Defaulted container "fullfeature-dev-ai-platform-agentruntime-mltk" out of: fullfeature-dev-ai-platform-agentruntime-mltk, fetch-provider-wheel (init)
+fullfeature-dev-ai-platform-head-svc model= gpt_oss_20b content= 'fixture-ok' usage= 73 / 18 0.22s
+fullfeature-dev-ai-platform-serve-svc model= gpt_oss_20b content= 'fixture-ok' usage= 73 / 19 0.18s
+
+######## 7. Splunk MCP direct probes from the runtime pod
+Defaulted container "fullfeature-dev-ai-platform-agentruntime-mltk" out of: fullfeature-dev-ai-platform-agentruntime-mltk, fetch-provider-wheel (init)
+Defaulted container "fullfeature-dev-ai-platform-agentruntime-mltk" out of: fullfeature-dev-ai-platform-agentruntime-mltk, fetch-provider-wheel (init)
+== negative cases
+ping (no auth): HTTP 200 ok
+tools/list, no token: HTTP 401 Authentication failed: No bearer token provided
+tools/list, invalid token: HTTP 401 Authentication failed: Authentication failed: encrypted token required
+tools/list, valid token of user without mcp_tool_execute: HTTP 403 Running MCP tools requires the 'mcp_tool_execute' capability, which isn't enabled for your role. Ask your Splu
+== positive cases (user mpr196-mcp)
+initialize: HTTP 200 protocol=2025-11-25 server={'name': 'Splunk_MCP_Server', 'version': '2.2.0'} 0.23s
+tools/list: HTTP 200 28 tools 0.67s; includes splunk_run_query=True splunk_get_user_info=True
+splunk_get_user_info: HTTP 200 isError=None username=mpr196-mcp roles=mpr196_mcp_reader 0.44s
+splunk_run_query (index=mpr196_fixture | stats count): HTTP 200 isError=None result='{"results":[{"count":"5"}],"truncated":false,"total_rows":1,"result_count":"1","run_duration":"0.092","scan_count":"5","event_count":"5"}'  1.44s
+splunk_run_query (index=_internal, not allowed for the role): HTTP 200 isError=None result='{"results":[{"count":"0"}],"truncated":false,"total_rows":1,"result_count":"1","run_duration":"0.06","scan_count":"0","event_count":"0"}'  1.48s
+splunk_run_query (outputlookup, a write command): HTTP 200 isError=True result='Error parsing Splunk query: {"messages":[{"type":"FATAL","text":"Error in \'outputlookup\' command: You have insufficient privileges to perform this operation."}]'  0.44s
+
+######## 8. Full agent run: runtime -> agent-builder loader -> gpt_oss_20b -> Splunk MCP splunk_run_query
+Defaulted container "fullfeature-dev-ai-platform-agentruntime-mltk" out of: fullfeature-dev-ai-platform-agentruntime-mltk, fetch-provider-wheel (init)
+Defaulted container "fullfeature-dev-ai-platform-agentruntime-mltk" out of: fullfeature-dev-ai-platform-agentruntime-mltk, fetch-provider-wheel (init)
+thread mpr196-agent-324f4dea HTTP 200 status=completed error=None 3.7s
+response: 'The count of events in the `mpr196_fixture` index over the past 24 hours is **5**.'
+tool_invocation: {"name": "splunk_run_query", "arguments": {"query": "index=mpr196_fixture | stats count", "earliest_time": "-24h"}, "tool_call_id": "chatcmpl-tool-9476c2e9b3667f3e", "tool_call_start_time": "2026-11-30T11:23:54Z", "tool_call_end_time": "2026-11-30T11:23:56Z", "tool_call_status": "success", "error": null}
+-- runtime log events for this run:
+
+######## 9. Credential leak scan (token prefix) across logs
+agentruntime pod fullfeature-dev-ai-platform-agentruntime-mltk-agentruntime2kkkv: 0 matches
+operator: 0 matches
+SLIM pod/fullfeature-dev-ai-platform-slim-slim-deployment-54bdf8694t97gm: 0 matches
+splunkd + MCP app logs: 0 matches
+Defaulted container "fullfeature-dev-ai-platform-agentruntime-mltk" out of: fullfeature-dev-ai-platform-agentruntime-mltk, fetch-provider-wheel (init)
+
+######## done
+Mon Nov 30 11:23:58 UTC 2026
+
+################################################################ cpuOnly (mpr261-cpuonly), 13:25 UTC
+
+######## 0. Time
+Mon Nov 30 13:25:05 UTC 2026
+
+######## 1. Images running in mpr261-cpuonly
+checkpoint-db-85cc764d49-dh7s4	docker.io/library/postgres@sha256:2d5c77ae9b0e0944ffb92f8d8fc2fa2edb215cb0976da8bac34df917af417e87 
+cpu-llm-f85d98fb4-dsh7x	ghcr.io/ggml-org/llama.cpp@sha256:6c74f112381fbee304b5745b2ee0893bacd1a3dfe8cbda66e68bffebe810f0c7 
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-6xbvws	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423 
+mpr261-cpuonly-agentruntime-mltk-schema-07ca743ae33e1ac8-nn4md	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0 
+mpr261-cpuonly-slim-slim-deployment-55cc6cb977-28kmp	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c 
+init fetch-provider-wheel	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:4fa619819ffff6efd8524b6f12c3857f4bce93ef183baf3ea6a9bb3c266ba021
+
+######## 2. Platform health (profile cpuOnly)
+NAME                                      PROFILE   READY   RAYSERVICE   VECTORDB   AGE
+aiplatform.ai.splunk.com/mpr261-cpuonly   cpuOnly   True                            59m
+
+NAME                                                       READY   REPLICAS   PLATFORM         AGE
+aiservice.ai.splunk.com/mpr261-cpuonly-agentruntime-mltk   True    1          mpr261-cpuonly   52m
+aiservice.ai.splunk.com/mpr261-cpuonly-slim                True    1          mpr261-cpuonly   52m
+profile=cpuOnly notTrue=[]
+mpr261-cpuonly-agentruntime-mltk	AgentRuntimeNetworkPolicyReady=True	Reconciled
+mpr261-cpuonly-agentruntime-mltk	Ready=True	Available
+mpr261-cpuonly-slim	Ready=True	AllReconciled
+mpr261-cpuonly-slim	AgentRouteAvailable=True	EndpointAvailable
+-- no Ray / vector DB objects in mpr261-cpuonly:
+No resources found in mpr261-cpuonly namespace.
+0
+-- pods and nodes (GPU node is ip-10-0-39-12):
+checkpoint-db-85cc764d49-dh7s4 Running ip-10-0-39-100
+cpu-llm-f85d98fb4-dsh7x Running ip-10-0-39-100
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-6xbvws Running ip-10-0-39-102
+mpr261-cpuonly-agentruntime-mltk-schema-07ca743ae33e1ac8-nn4md Completed ip-10-0-39-102
+mpr261-cpuonly-slim-slim-deployment-55cc6cb977-28kmp Running ip-10-0-39-102
+-- runtime env (PLATFORM_URL / VECTOR_DB_URL absent under cpuOnly; loader map):
+AGENT_LOADERS={"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}
+AGENT_MODULE=agentcore_operations.loader:MLTKAgentLoader
+
+######## 3. NetworkPolicies in mpr261-cpuonly (fixture default-deny + operator-owned runtime policies)
+NAME                                                                              POD-SELECTOR                                                                      AGE
+networkpolicy.networking.k8s.io/fixture-allow-dns                                 <none>                                                                            62m
+networkpolicy.networking.k8s.io/fixture-checkpoint-db-ingress                     app=checkpoint-db                                                                 62m
+networkpolicy.networking.k8s.io/fixture-cpu-llm-ingress                           app=cpu-llm                                                                       62m
+networkpolicy.networking.k8s.io/fixture-default-deny                              <none>                                                                            62m
+networkpolicy.networking.k8s.io/fixture-slim-egress                               app=mpr261-cpuonly-slim                                                           62m
+networkpolicy.networking.k8s.io/mpr261-cpuonly-agentruntime-mltk-network          app=mpr261-cpuonly-agentruntime-mltk,component=mpr261-cpuonly-agentruntime-mltk   52m
+networkpolicy.networking.k8s.io/mpr261-cpuonly-agentruntime-mltk-schema-network   app=mpr261-cpuonly-agentruntime-mltk,component=agentruntime-schema-setup          52m
+
+NAME                                                                           MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+poddisruptionbudget.policy/mpr261-cpuonly-agentruntime-mltk-agentruntime-pdb   N/A             1                 1                     52m
+
+######## 4. Air gap: public egress (expect blocked)
+AgentRuntime pod:
+   https://pypi.org/simple/ -> BLOCKED: URLError <urlopen error [Errno 101] Network is unreachable>
+   https://huggingface.co -> BLOCKED: URLError <urlopen error [Errno 101] Network is unreachable>
+   http://1.1.1.1 -> BLOCKED: URLError <urlopen error timed out>
+SLIM pod:
+   https://pypi.org/simple/ -> BLOCKED: URLError <urlopen error [Errno 101] Network is unreachable>
+   https://huggingface.co -> BLOCKED: URLError <urlopen error [Errno 101] Network is unreachable>
+   http://1.1.1.1 -> BLOCKED: URLError <urlopen error timed out>
+cpu-llm pod (bash /dev/tcp):
+   1.1.1.1:443 -> BLOCKED
+   huggingface.co:443 -> BLOCKED
+
+######## 5. Least privilege inside the cluster (expect blocked)
+from SLIM pod:
+   cpu-llm.mpr261-cpuonly.svc.cluster.local 8080 -> BLOCKED: TimeoutError
+   fullfeature-postgres.ai-platform.svc.cluster.local 5432 -> BLOCKED: TimeoutError
+   fullfeature-dev-ai-platform-agentruntime-mltk-svc.ai-platform.svc.cluster.local 8080 -> BLOCKED: TimeoutError
+from AgentRuntime pod (only its declared peers are open):
+   cpu-llm.mpr261-cpuonly.svc.cluster.local:8080                               allowed: internal LLM  -> CONNECTED
+   fullfeature-dev-ai-platform-serve-svc.ai-platform.svc.cluster.local:8000    allowed: external LLM  -> CONNECTED
+   splunk-splunk-standalone-standalone-service.ai-platform.svc.cluster.local:8089 allowed: Splunk MCP    -> CONNECTED
+   checkpoint-db.mpr261-cpuonly.svc.cluster.local:5432                         allowed: checkpoint DB -> CONNECTED
+   fullfeature-postgres.ai-platform.svc.cluster.local:5432                     denied: other platform DB -> BLOCKED (TimeoutError)
+   fullfeature-dev-ai-platform-head-svc.ai-platform.svc.cluster.local:8265     denied: Ray dashboard  -> BLOCKED (TimeoutError)
+   splunk-splunk-standalone-standalone-service.ai-platform.svc.cluster.local:8000 denied: Splunk Web     -> BLOCKED (TimeoutError)
+
+######## 6. LLM endpoints from the AgentRuntime pod
+  internal cpu-llm (llama.cpp, Qwen3-4B Q4_K_M): /models=['qwen3-4b'] reply='fixture-ok' tokens 18/3 0.31s
+  external hosted gpt_oss_20b (Ray Serve, ai-platform): /models=(no /models route: 404) reply='fixture-ok' tokens 73/19 0.11s
+
+######## 7. Splunk MCP direct probes from the AgentRuntime pod
+== negative cases
+ping (no auth): HTTP 200 ok
+tools/list, no token: HTTP 401 Authentication failed: No bearer token provided
+tools/list, invalid token: HTTP 401 Authentication failed: Authentication failed: encrypted token required
+tools/list, valid token of user without mcp_tool_execute: HTTP 403 Running MCP tools requires the 'mcp_tool_execute' capability, which isn't enabled for your role. Ask your Splu
+== positive cases (user mpr196-mcp)
+initialize: HTTP 200 protocol=2025-11-25 server={'name': 'Splunk_MCP_Server', 'version': '2.2.0'} 0.24s
+tools/list: HTTP 200 28 tools 0.37s; includes splunk_run_query=True splunk_get_user_info=True
+splunk_get_user_info: HTTP 200 isError=None username=mpr196-mcp roles=mpr196_mcp_reader 0.46s
+splunk_run_query (index=mpr196_fixture | stats count): HTTP 200 isError=None result='{"results":[{"count":"5"}],"truncated":false,"total_rows":1,"result_count":"1","run_duration":"0.088","scan_count":"5","event_count":"5"}'  1.47s
+splunk_run_query (index=_internal, not allowed for the role): HTTP 200 isError=None result='{"results":[{"count":"0"}],"truncated":false,"total_rows":1,"result_count":"1","run_duration":"0.057","scan_count":"0","event_count":"0"}'  1.48s
+splunk_run_query (outputlookup, a write command): HTTP 200 isError=True result='Error parsing Splunk query: {"messages":[{"type":"FATAL","text":"Error in \'outputlookup\' command: You have insufficient privileges to perform this operation."}]'  0.41s
+
+######## 8.internal Full agent run: runtime -> agent-builder loader -> qwen3-4b -> Splunk MCP (request/response in agent-run-internal.txt)
+HTTP 200
+=== 3 stream lines, 12.2s
+{"status":"completed","error":null,"response":"The search found a count of 5 events in the specified time range.","tools":[{"name":"splunk_run_query","arguments":{"query":"index=mpr196_fixture | stats count","earliest_time":"-24h","latest_time":"now","adhoc_search_level":"smart"},"tool_call_status":"success"}]}
+
+######## 8.external Full agent run: runtime -> agent-builder loader -> gpt_oss_20b -> Splunk MCP (request/response in agent-run-external.txt)
+HTTP 200
+=== 3 stream lines, 3.7s
+{"status":"completed","error":null,"response":"The search returned a count of **5** events.","tools":[{"name":"splunk_run_query","arguments":{"query":"index=mpr196_fixture | stats count","earliest_time":"-24h"},"tool_call_status":"success"}]}
+-- runtime log events since 2026-11-30T13:27:45Z:
+      2 chat.agent_loader_dispatched
+      2 mcp_config
+
+######## 9. Credential leak scan (token prefixes) across logs
+  checkpoint-db-85cc764d49-dh7s4: 0 matches
+  cpu-llm-f85d98fb4-dsh7x: 0 matches
+  mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-6xbvws: 0 matches
+  mpr261-cpuonly-agentruntime-mltk-schema-07ca743ae33e1ac8-nn4md: 0 matches
+  mpr261-cpuonly-slim-slim-deployment-55cc6cb977-28kmp: 0 matches
+  operator: 0 matches
+  captured request/response files: 0 matches
+
+######## done
+Mon Nov 30 13:28:04 UTC 2026

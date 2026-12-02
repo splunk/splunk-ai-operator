@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -232,6 +233,13 @@ func (r *AIServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	featStart := time.Now()
 	err = handler.Reconcile(ctx, ai)
 	telemetry.ObserveReconcileStage(ctx, "feature_reconcile", featStart)
+	if errors.Is(err, featurecommon.ErrRemovedByOwner) {
+		// The owning platform dropped this feature or is gone (MPR-288). Pruning or
+		// garbage collection removes the AIService; there is nothing to report.
+		log.V(1).Info("owning AIPlatform no longer declares this feature; leaving removal to the platform", "feature", featureName)
+		telemetry.ObserveReconcileResult(ctx, "success")
+		return ctrl.Result{}, nil
+	}
 	if err != nil {
 		if featureName == "agentruntime" && agentruntime.IsReconcileRetry(err) {
 			// Job watches and AIService changes can wake the controller sooner.

@@ -1,6 +1,7 @@
 package common
 
 import (
+	"errors"
 	"fmt"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -19,6 +20,12 @@ import (
 // and is not controlled by this AIService (matched by UID), is never adopted,
 // rewritten or deleted: the stage fails with an OwnershipConflictError naming it.
 // Nothing is ever selected for deletion by label.
+
+// ErrRemovedByOwner is returned by a feature reconciler for a generated AIService
+// whose owning AIPlatform is gone or no longer declares the feature. Garbage
+// collection or the platform's pruning removes the AIService; the controller ends
+// the reconcile without an error or a status write.
+var ErrRemovedByOwner = errors.New("the owning AIPlatform no longer declares this feature")
 
 // OwnershipConflictError reports an existing object, under a name the feature
 // uses, that this AIService does not control. The object is left unchanged.
