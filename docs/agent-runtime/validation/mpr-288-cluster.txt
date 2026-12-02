@@ -1,0 +1,156 @@
+MPR-288 cluster validation: a SLIM AIService its platform removed logs no error
+Cluster: fullfeature-dev, 2026-12-02. Fixture: MPR-196 cpuOnly (namespace mpr261-cpuonly). No credential value appears here.
+
+Operator: ml-platform/splunk-ai-operator:202612021113-c0ac0cddd012
+  sha256:79f1512723e6307848ceb370b67932b9c11cdbc3aa2c8779643ff669da6f9b6b
+  built from feat/MPR-196-llm-mcp-fixture @ c0ac0cd = ai-agent-runtime 281b7eb + the MPR-288 fix
+  (related images unchanged: runtime 2784d621, carrier 5cb890c6, schema-setup 13d4feaa, slim-api 773224fe)
+Previous operator (281b7eb, sha256:a459c18d...) Deployment saved on the controller: ~/mpr196/operator-deploy-281b7eb.yaml.
+Baseline with 281b7eb (validation/mpr-196-bug-retest.txt): feature removal logged 3 SLIM ERROR lines
+("the published agent route no longer has a configured AgentRuntime"); a reset logged 3 more ("fetching AIPlatform ... not found").
+
+Local: SLIM unit tests (5 removal paths, 3 kept paths) and the controller envtest (feature removed, platform
+deleted: no error, no writes, no events, no Deployment) pass; with the early exit disabled every case fails.
+go test on all packages except e2e: 25 ok.
+
+######## (A) Feature removal: AIPlatform mpr261-cpuonly spec.features -> []
+before: AIServices=2, objects owned by the SLIM and runtime AIServices=16
+AIServices gone after ~2 s; after: AIServices=0, owned objects=0, platform Ready=True
+operator log from the change on: ERROR lines (all namespaces) 0
+  SLIM "no longer has a configured AgentRuntime" 0, SLIM "fetching AIPlatform ... not found" 0,
+  runtime "networkPolicy: Required value" 0
+  MPR-288 early exit (DEBUG "owning AIPlatform no longer declares this feature"): 1, mpr261-cpuonly-slim at the change
+
+######## (B1) reset.sh cpuonly (AIPlatform deleted, then the namespace) + clean rebuild + check.sh --agent
+######## 2. reset.sh cpuonly
+11:18:52Z AIPlatform mpr261-cpuonly deleted
+11:19:17Z namespace mpr261-cpuonly deleted
+exit=0
+Error from server (NotFound): namespaces "mpr261-cpuonly" not found
+######## 3. cpuonly/setup.sh (from pinned private artifacts)
+operator log from the reset on: SLIM deletion errors 0, runtime "networkPolicy: Required value" 0.
+The only ERROR lines (27) came after the reset, during the new install, from the runtime: "waiting for schema
+Job completion" and "cannot persist runtime status" (MPR-287), and one platform update conflict.
+Garbage collection marked SLIM before a reconcile reached it in this run (no early exit), so B2 forces the window.
+exit=0 setup took 70s
+PASS  AIPlatform mpr261-cpuonly Ready
+PASS  AIPlatform status.profile=cpuOnly
+PASS  AIService mpr261-cpuonly-agentruntime-mltk Ready=True
+PASS  AIService mpr261-cpuonly-agentruntime-mltk AgentRuntimeNetworkPolicyReady=True
+PASS  AIService mpr261-cpuonly-slim Ready=True
+PASS  AIService mpr261-cpuonly-slim AgentRouteAvailable=True
+PASS  NetworkPolicy mpr261-cpuonly-agentruntime-mltk-network present
+PASS  SLIM reachable from AITK (Splunk pod): HTTP 400 from http://mpr261-cpuonly-slim-slim-service.mpr261-cpuonly.svc.cluster.local:8080/
+PASS  fixture default-deny NetworkPolicy present
+PASS  no Ray objects under cpuOnly
+PASS  internal LLM deployment cpu-llm has an available replica
+PASS  ecr-registry-secret copy is 1 min old (< 12 h)
+PASS  operator-rendered AGENT_LOADERS maps agent-builder, no AGENT_MODULE
+PASS  public egress blocked from AgentRuntime: https://pypi.org/simple/
+PASS  public egress blocked from AgentRuntime: https://huggingface.co
+PASS  public egress blocked from AgentRuntime: http://1.1.1.1
+PASS  internal LLM: PASS model=qwen3-4b /models=['qwen3-4b'] reply='fixture-ok' tokens 18/3 0.40s
+PASS  hosted LLM: PASS model=gpt_oss_20b /models=(no /models route: 404) reply='fixture-ok' tokens 73/19 0.19s
+PASS  Splunk MCP: no token rejected (401)
+PASS  Splunk MCP: invalid token rejected (401)
+PASS  Splunk MCP: user without mcp_tool_execute rejected (403)
+PASS  Splunk MCP: initialize 200
+PASS  Splunk MCP: tools/list includes splunk_run_query
+PASS  Splunk MCP: splunk_run_query on mpr196_fixture returns count 5
+PASS  Splunk MCP: write command (outputlookup) refused
+PASS  agent run internal LLM: label=cpuonly-internal model=qwen3-4b 30.8s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The search found a count of 5 events from the index `mpr196_fixture`.'
+PASS  agent run hosted LLM: label=cpuonly-hosted model=gpt_oss_20b 3.8s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total count of events in the `mpr196_fixture` index is **5**.'
+PASS  MCP token absent from mpr261-cpuonly pod logs and captures (0 matches)
+== 0 failed
+FIXTURE HEALTHY: cpuonly
+######## total 200s, done 2026-12-02T11:22:12Z
+
+######## (B2) AIPlatform deleted 4 times (background cascade twice, foreground twice), recreated each time
+start 2026-12-02T11:56:16Z
+run 1 (background cascade): platform and AIServices gone after 1 s; operator-owned deployments left: 0
+11:57:19Z SLIM AgentRouteAvailable
+   recreated in 61 s
+run 2 (background cascade): platform and AIServices gone after 1 s; operator-owned deployments left: 0
+11:58:51Z SLIM AgentRouteAvailable
+   recreated in 91 s
+run 3 (foreground cascade): platform and AIServices gone after 35 s; operator-owned deployments left: 0
+12:00:27Z SLIM AgentRouteAvailable
+   recreated in 60 s
+run 4 (foreground cascade): platform and AIServices gone after 35 s; operator-owned deployments left: 0
+12:02:04Z SLIM AgentRouteAvailable
+   recreated in 61 s
+operator log over the four deletions and recreations (1460 lines):
+  SLIM "no longer has a configured AgentRuntime" 0, SLIM "fetching AIPlatform ... not found" 0
+  MPR-288 early exits: 5, at each deletion (11:56:16, 11:57:19, 11:58:51 twice, 12:00:28)
+  SLIM ERROR lines: 4 update conflicts at 11:57:19, 11:58:51, 12:00:27 and 12:02:04, the moments each
+    recreated SLIM turned AgentRouteAvailable (12:02:04 has no deletion after it): creation-time status
+    write conflicts, as in MPR-287, not deletion
+  Runtime: "cannot resolve the owning AIPlatform for the AgentRuntime network policy" (+ "cannot persist
+    runtime status") at 11:56:16 and 11:57:19, the two BACKGROUND-cascade deletions only. The MPR-284 fix
+    exits quietly when the platform no longer lists the feature, but a platform that is already gone
+    (NotFound or another UID) still takes the InvalidNetworkPolicy error path. Foreground cascade keeps the
+    platform until the children are gone, so it does not happen there. Runtime counterpart of this fix's
+    "platform deleted" path; not changed by MPR-288.
+  The rest: "waiting for schema Job completion" 45+45 and "cannot persist runtime status" during the
+  recreations (MPR-287), platform update conflicts 3.
+
+######## Final state with this operator: check.sh cpuonly --agent and check.sh fullfeature --agent
+== MPR-196 fixture check: profile=cpuonly namespace=mpr261-cpuonly 2026-12-02T12:03:07Z
+PASS  AIPlatform mpr261-cpuonly Ready
+PASS  AIPlatform status.profile=cpuOnly
+PASS  AIService mpr261-cpuonly-agentruntime-mltk Ready=True
+PASS  AIService mpr261-cpuonly-agentruntime-mltk AgentRuntimeNetworkPolicyReady=True
+PASS  AIService mpr261-cpuonly-slim Ready=True
+PASS  AIService mpr261-cpuonly-slim AgentRouteAvailable=True
+PASS  NetworkPolicy mpr261-cpuonly-agentruntime-mltk-network present
+PASS  SLIM reachable from AITK (Splunk pod): HTTP 400 from http://mpr261-cpuonly-slim-slim-service.mpr261-cpuonly.svc.cluster.local:8080/
+PASS  fixture default-deny NetworkPolicy present
+PASS  no Ray objects under cpuOnly
+PASS  internal LLM deployment cpu-llm has an available replica
+PASS  ecr-registry-secret copy is 43 min old (< 12 h)
+PASS  operator-rendered AGENT_LOADERS maps agent-builder, no AGENT_MODULE
+PASS  public egress blocked from AgentRuntime: https://pypi.org/simple/
+PASS  public egress blocked from AgentRuntime: https://huggingface.co
+PASS  public egress blocked from AgentRuntime: http://1.1.1.1
+PASS  internal LLM: PASS model=qwen3-4b /models=['qwen3-4b'] reply='fixture-ok' tokens 18/3 0.37s
+PASS  hosted LLM: PASS model=gpt_oss_20b /models=(no /models route: 404) reply='fixture-ok' tokens 73/17 0.10s
+PASS  Splunk MCP: no token rejected (401)
+PASS  Splunk MCP: invalid token rejected (401)
+PASS  Splunk MCP: user without mcp_tool_execute rejected (403)
+PASS  Splunk MCP: initialize 200
+PASS  Splunk MCP: tools/list includes splunk_run_query
+PASS  Splunk MCP: splunk_run_query on mpr196_fixture returns count 5
+PASS  Splunk MCP: write command (outputlookup) refused
+PASS  agent run internal LLM: label=cpuonly-internal model=qwen3-4b 13.1s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The search found a count of 5 events in the index mpr196_fixture.'
+PASS  agent run hosted LLM: label=cpuonly-hosted model=gpt_oss_20b 3.9s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total number of events in the `mpr196_fixture` index is **5**.'
+PASS  MCP token absent from mpr261-cpuonly pod logs and captures (0 matches)
+== 0 failed
+FIXTURE HEALTHY: cpuonly
+exit=0
+
+== MPR-196 fixture check: profile=fullfeature namespace=ai-platform 2026-12-02T12:04:31Z
+PASS  AIPlatform fullfeature-dev-ai-platform Ready
+PASS  AIPlatform status.profile=fullfeature
+PASS  AIService fullfeature-dev-ai-platform-agentruntime-mltk Ready=True
+PASS  AIService fullfeature-dev-ai-platform-agentruntime-mltk AgentRuntimeNetworkPolicyReady=True
+PASS  AIService fullfeature-dev-ai-platform-slim Ready=True
+PASS  AIService fullfeature-dev-ai-platform-slim AgentRouteAvailable=True
+PASS  NetworkPolicy fullfeature-dev-ai-platform-agentruntime-mltk-network present
+PASS  SLIM reachable from AITK (Splunk pod): HTTP 400 from http://fullfeature-dev-ai-platform-slim-slim-service.ai-platform.svc.cluster.local:8080/
+PASS  operator-rendered AGENT_LOADERS maps agent-builder, no AGENT_MODULE
+PASS  public egress blocked from AgentRuntime: https://pypi.org/simple/
+PASS  public egress blocked from AgentRuntime: https://huggingface.co
+PASS  public egress blocked from AgentRuntime: http://1.1.1.1
+PASS  hosted LLM: PASS model=gpt_oss_20b /models=(no /models route: 404) reply='fixture-ok' tokens 73/21 19.84s
+PASS  Splunk MCP: no token rejected (401)
+PASS  Splunk MCP: invalid token rejected (401)
+PASS  Splunk MCP: user without mcp_tool_execute rejected (403)
+PASS  Splunk MCP: initialize 200
+PASS  Splunk MCP: tools/list includes splunk_run_query
+PASS  Splunk MCP: splunk_run_query on mpr196_fixture returns count 5
+PASS  Splunk MCP: write command (outputlookup) refused
+PASS  agent run hosted LLM: label=fullfeature-hosted model=gpt_oss_20b 5.7s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total number of events in the `mpr196_fixture` index is **5**.'
+PASS  MCP token absent from ai-platform pod logs and captures (0 matches)
+== 0 failed
+FIXTURE HEALTHY: fullfeature
+exit=0
