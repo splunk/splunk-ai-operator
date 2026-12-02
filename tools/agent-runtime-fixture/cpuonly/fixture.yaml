@@ -63,6 +63,19 @@ spec:
       podSelector: {matchLabels: {app.kubernetes.io/instance: splunk-splunk-standalone-standalone}}
     ports: [{port: 8089, protocol: TCP}]
 ---
+# Product route AITK -> SLIM: AITK runs in the in-cluster Splunk, so only that pod may reach SLIM's API port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: fixture-slim-ingress, namespace: @CPU_NS@}
+spec:
+  podSelector: {matchLabels: {app: @CPU_PLATFORM@-slim, component: @CPU_PLATFORM@-slim}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: @AI_NS@}}
+      podSelector: {matchLabels: {app.kubernetes.io/instance: splunk-splunk-standalone-standalone}}
+    ports: [{port: 8080, protocol: TCP}]
+---
 apiVersion: v1
 kind: Service
 metadata: {name: checkpoint-db, namespace: @CPU_NS@}

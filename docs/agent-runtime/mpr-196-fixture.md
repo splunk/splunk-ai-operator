@@ -101,7 +101,8 @@ private registry by digest.
 
 - **cpuOnly namespace.** `fixture-default-deny` (all pods, ingress and egress) plus allow rules:
   DNS for all pods; `cpu-llm` ingress only from AgentRuntime pods; `checkpoint-db` ingress only from
-  AgentRuntime pods; SLIM egress only to the AgentRuntime (8080) and Splunk (8089).
+  AgentRuntime pods; SLIM ingress only from the in-cluster Splunk pod, where AITK runs (8080, the
+  AITK → SLIM product route); SLIM egress only to the AgentRuntime (8080) and Splunk (8089).
 - **Observed** (see the validation record): from the AgentRuntime pods, `pypi.org`, `huggingface.co`
   and 1.1.1.1 are unreachable; the same holds for the cpuOnly SLIM and LLM pods. The cpuOnly AgentRuntime
   reaches only its four peers; the fullfeature PostgreSQL, the Ray dashboard (8265) and Splunk Web (8000)
@@ -113,6 +114,11 @@ private registry by digest.
   **Accepted test-fixture exception:** the tests send `verify_ssl: false` in the MCP connection details.
   It applies only to Splunk MCP on this fixture. A production MCP endpoint needs a certificate that names
   its host.
+
+`check.sh` also checks the product route's network path: an HTTP request from the Splunk pod (AITK) to SLIM's
+Service must get a response (a bare GET gets HTTP 400). `AgentRouteAvailable` alone reports readiness, not
+reachability. For public egress, only a transport failure counts as blocked; an HTTP response of any
+status, error statuses included, counts as reachable.
 
 A missing or failing dependency is reported by `check.sh` as `FIXTURE BLOCKER: <check>` with a nonzero exit.
 
