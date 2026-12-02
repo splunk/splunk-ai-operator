@@ -7,7 +7,15 @@ st() { echo "$1: HTTP $2"; }
 st "token auth enable" $($A -X POST https://localhost:8089/services/admin/token-auth/tokens_auth -d disabled=false)
 code=$($A https://localhost:8089/services/data/indexes/mpr196_fixture); [ "$code" = 200 ] && echo "index exists" || st "index create" $($A -X POST https://localhost:8089/services/data/indexes -d name=mpr196_fixture)
 for i in 1 2 3 4 5; do printf 'ts=%s fixture=mpr196 event=%s status=ok component=agentruntime-probe\n' "$(date -u +%FT%TZ)" "$i"; done > $T/events
-st "ingest 5 events" $($A -X POST "https://localhost:8089/services/receivers/simple?index=mpr196_fixture&sourcetype=mpr196:probe&source=mpr196-fixture&host=mpr196" --data-binary @$T/events)
+# Ingest the 5 fixture events only into an empty index, so a rerun (token renewal) keeps the count at 5.
+n=$(curl -sk --netrc-file $T/admin.netrc https://localhost:8089/services/search/jobs/export -d output_mode=csv --data-urlencode "search=search index=mpr196_fixture earliest=0 | stats count" | tail -n 1 | tr -dc 0-9)
+if [ -z "$n" ]; then
+  echo "cannot count fixture events: not ingesting"
+elif [ "$n" = 0 ]; then
+  st "ingest 5 events" $($A -X POST "https://localhost:8089/services/receivers/simple?index=mpr196_fixture&sourcetype=mpr196:probe&source=mpr196-fixture&host=mpr196" --data-binary @$T/events)
+else
+  echo "fixture events already present: $n (not re-ingested)"
+fi
 role() { n=$1; shift; code=$($A https://localhost:8089/services/authorization/roles/$n); ep=https://localhost:8089/services/authorization/roles; [ "$code" = 200 ] && ep=$ep/$n || set -- -d name=$n "$@"; st "role $n" $($A -X POST $ep "$@" -d srchIndexesAllowed=mpr196_fixture -d srchIndexesDefault=mpr196_fixture -d srchJobsQuota=3 -d srchDiskQuota=100); }
 role mpr196_mcp_reader -d capabilities=search -d capabilities=mcp_tool_execute -d capabilities=mcp_edit_tokens_own -d capabilities=edit_tokens_own -d capabilities=rest_properties_get
 role mpr196_no_mcp -d capabilities=search -d capabilities=edit_tokens_own

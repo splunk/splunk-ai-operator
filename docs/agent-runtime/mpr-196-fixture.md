@@ -67,8 +67,7 @@ of the AI Tier image inventory and is not mirrored. The Splunk side is set up on
 | Secrets (`ai-platform`) | `mpr196-splunk-mcp` (`url`, `token`, `username`), `mpr196-splunk-mcp-nomcp` (`token`, `username`), `mpr196-splunk-mcp-identity` (passwords; used only to mint tokens) |
 | Setup | [splunk/splunk-setup.sh](../../tools/agent-runtime-fixture/splunk/splunk-setup.sh) run by [splunk/mcp-secrets.sh](../../tools/agent-runtime-fixture/splunk/mcp-secrets.sh), after the app is installed |
 
-Tokens were minted on 2026-11-30 and expire about 2026-12-30. To renew them, rerun
-`splunk/mcp-secrets.sh`; it rewrites the three Secrets. Pods read the token per request, so nothing restarts.
+The current tokens were minted on 2026-12-02 and expire about 2027-01-01. To renew them, rerun `splunk/mcp-secrets.sh`: it updates the roles and users, keeps the existing MCP encryption key (HTTP 409 `key_exists` is expected), mints new tokens and rewrites the three Secrets. It ingests the 5 fixture events only into an empty index, so the count stays 5. Pods read the token per request, so nothing restarts. Earlier tokens are not revoked and stay valid until they expire; revoke them in Splunk if needed.
 
 ### Secret references
 

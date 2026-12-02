@@ -29,6 +29,7 @@ external LLM). Their Jira comments hold the same evidence.
 | `fullfeature/setup.sh` on the live platform | idempotent: AIPlatform generation 3, AIService generations (agentruntime 5, saia 3, slim 4) and runtime Deployment generation 370 identical before and after |
 | Negative: internal LLM scaled to 0, then `check.sh cpuonly` | `FAIL internal LLM … Connection timed out`, `FIXTURE BLOCKER: internal LLM …`, exit 1; LLM restored. This run also showed the deployment check passing with 0 replicas; it now requires an available replica |
 | Requests and responses | [validation/mpr-196-agent-runs.txt](validation/mpr-196-agent-runs.txt): the three runs above, request and full stream (token masked) |
+| `splunk/mcp-secrets.sh` rerun (2026-12-02, token renewal) | new tokens minted and the three Secrets rewritten; both `check.sh --agent` runs `FIXTURE HEALTHY` with them. The first rerun showed that `splunk-setup.sh` re-ingested the 5 fixture events (count 10, `check.sh` failed by name); the 5 duplicates were removed (a temporary `can_delete` user, deleted afterwards) and the script now ingests only into an empty index. A second rerun kept the count at 5 |
 | First build (2026-11-30) | [validation/mpr-196-initial-runs.txt](validation/mpr-196-initial-runs.txt): images, health, egress, least privilege, LLM, MCP, agent runs, log scan for both profiles |
 
 ## Pinned artifacts
@@ -52,6 +53,7 @@ All `ml-platform/` images are in `658391232643.dkr.ecr.us-west-2.amazonaws.com`.
 - The probes first searched `earliest_time -24h`. The fixture's events were ingested once, so after a day
   the count dropped to 0 and the agent run still "passed" with a correct answer of 0. The probes now search
   all time, and the agent-run verdict requires the Splunk tool result itself to show count 5.
+- `splunk-setup.sh` was not idempotent for data: each run added 5 events. Fixed; see Runs.
 - Qwen3 needs thinking switched off in the chat template; `--reasoning-budget 0` leaves the reasoning in the answer.
 - Product defects found, filed under MPR-281: MPR-282 (`AGENT_LOADERS`), MPR-283 (SLIM `caCertRef` on
   upgrade), MPR-284 (terminating runtime logs a `networkPolicy` error). Still to be filed: cpuOnly with

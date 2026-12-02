@@ -48,7 +48,7 @@ All are cluster-internal Service names; the AgentRuntime reaches them under its 
 | Item | Value |
 |---|---|
 | Identity | Splunk user `mpr196-mcp`, role `mpr196_mcp_reader` (least privilege: search, `mcp_tool_execute`, own-token rights; index `mpr196_fixture` only) |
-| Authentication | `Authorization: Bearer <token>`, an app-encrypted Splunk MCP token, valid until about 2026-12-30 (renew: `splunk/mcp-secrets.sh`) |
+| Authentication | `Authorization: Bearer <token>`, an app-encrypted Splunk MCP token, valid until about 2027-01-01 (renew: `splunk/mcp-secrets.sh`) |
 | Secret | `ai-platform/mpr196-splunk-mcp`: keys `url`, `token`, `username` |
 | Negative identity | `ai-platform/mpr196-splunk-mcp-nomcp` (`token`, `username`): a valid token of a user without `mcp_tool_execute`; MCP returns 403 |
 | Tool identifier | `splunk_run_query`. Also allow-listed in the test request: `splunk_get_user_info` |
