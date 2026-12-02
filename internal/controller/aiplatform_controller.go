@@ -68,6 +68,8 @@ const aiPlatformFinalizer = "ai.splunk.com/aiplatform-protect"
 // +kubebuilder:rbac:groups=rbac.authorization.k8s.io,resources=rolebindings,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=ingresses,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+// Events go to the CR's namespace; the recorder writes core v1 Events.
+// +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 // AIPlatformReconciler reconciles a AIPlatform
 type AIPlatformReconciler struct {
