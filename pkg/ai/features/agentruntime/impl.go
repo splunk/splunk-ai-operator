@@ -131,17 +131,26 @@ func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.
 	}
 	previousStatus := aiservice.DeepCopy().Status
 	featureRemoved := false
-	// Persist progress on early returns as well as success. Joining errors keeps
-	// a failed status write visible without hiding the original stage failure.
+	// Persist progress on early returns as well as success.
 	defer func() {
 		if featureRemoved {
 			return
 		}
 		aiservice.Status.ObservedGeneration = aiservice.Generation
-		if !equality.Semantic.DeepEqual(previousStatus, aiservice.Status) {
-			// Update retains the resourceVersion precondition: an observation of an
-			// older generation must not be rebased onto a concurrently changed spec.
-			retErr = errors.Join(retErr, safeRuntimeError(r.Status().Update(ctx, aiservice), "cannot persist runtime status; check API availability and operator permissions"))
+		if equality.Semantic.DeepEqual(previousStatus, aiservice.Status) {
+			return
+		}
+		// Keep the resourceVersion precondition so a stale observation cannot
+		// overwrite the status of a concurrently changed AIService.
+		statusErr := r.Status().Update(ctx, aiservice)
+		if apierrors.IsConflict(statusErr) {
+			if retErr == nil || IsReconcileRetry(retErr) {
+				retErr = &runtimeStatusConflict{safeRuntimeError(statusErr, "runtime status update conflicted with a concurrent change")}
+			}
+			return
+		}
+		if statusErr != nil {
+			retErr = errors.Join(retErr, safeRuntimeError(statusErr, "cannot persist runtime status; check API availability and operator permissions"))
 		}
 	}()
 

@@ -313,13 +313,29 @@ func (w failingRuntimeStatusWriter) Update(ctx context.Context, obj client.Objec
 	return apierrors.NewConflict(schema.GroupResource{Group: aiv1.GroupVersion.Group, Resource: "aiservices"}, obj.GetName(), errors.New("concurrent spec change"))
 }
 
-func TestRuntimeStatusPersistenceFailureIsReturned(t *testing.T) {
-	r, ai, _ := schemaTestReconciler(t)
+func TestRuntimeStatusConflictRequiresRetryEvenWhenLocallyReady(t *testing.T) {
+	r, ai, job := schemaTestReconciler(t)
+	ctx := context.Background()
+	job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+	require.NoError(t, r.Status().Update(ctx, job))
+	require.NoError(t, r.Reconcile(ctx, ai))
+	installHealthyRuntime(t, r, ai)
+	require.NoError(t, r.Reconcile(ctx, ai))
+	assertConditionTrue(t, ai.Status.Conditions, "Ready")
+	previousStatus := ai.DeepCopy().Status
+
 	ai.Generation++
+	require.NoError(t, r.Update(ctx, ai))
 	r.Client = failingRuntimeStatusClient{r.Client}
-	err := r.Reconcile(context.Background(), ai)
+	err := r.Reconcile(ctx, ai)
 	require.Error(t, err)
 	assert.True(t, apierrors.IsConflict(err), "%v", err)
+	assert.True(t, IsReconcileRetry(err))
+	assertConditionTrue(t, ai.Status.Conditions, "Ready")
+
+	stored := &aiv1.AIService{}
+	require.NoError(t, r.Get(ctx, client.ObjectKeyFromObject(ai), stored))
+	assert.Equal(t, previousStatus, stored.Status)
 }
 
 func TestRuntimeDeploymentPreservesControllerRevisionWithoutTemplateChurn(t *testing.T) {

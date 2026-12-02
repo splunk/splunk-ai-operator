@@ -50,6 +50,7 @@ import (
 	"github.com/splunk/splunk-ai-operator/internal/controller/common"
 	telemetry "github.com/splunk/splunk-ai-operator/internal/telemetry"
 	"github.com/splunk/splunk-ai-operator/pkg/ai/features"
+	"github.com/splunk/splunk-ai-operator/pkg/ai/features/agentruntime"
 	featurecommon "github.com/splunk/splunk-ai-operator/pkg/ai/features/common"
 	"github.com/splunk/splunk-ai-operator/pkg/config"
 )
@@ -57,6 +58,8 @@ import (
 // aiServiceFinalizer was added by early builds (2025-08) and is no longer added;
 // the operator only removes it, so such AIServices can still be deleted.
 const aiServiceFinalizer = "ai.splunk.com/aiservice-protect"
+
+const agentRuntimeRequeueDelay = 5 * time.Second
 
 // AIServiceReconciler reconciles a AIService object
 type AIServiceReconciler struct {
@@ -227,14 +230,19 @@ func (r *AIServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	// feature reconcile
 	featStart := time.Now()
-	if err := handler.Reconcile(ctx, ai); err != nil {
-		telemetry.ObserveReconcileStage(ctx, "feature_reconcile", featStart)
+	err = handler.Reconcile(ctx, ai)
+	telemetry.ObserveReconcileStage(ctx, "feature_reconcile", featStart)
+	if err != nil {
+		if featureName == "agentruntime" && agentruntime.IsReconcileRetry(err) {
+			// Job watches and AIService changes can wake the controller sooner.
+			// The bounded retry also covers missed events and status-only races.
+			return ctrl.Result{RequeueAfter: agentRuntimeRequeueDelay}, nil
+		}
 		log.Error(err, "feature reconciliation failed", "feature", featureName)
 		telemetry.ObserveReconcileError(ctx, "reconcile")
 		telemetry.ObserveReconcileResult(ctx, "error")
 		return ctrl.Result{}, err
 	}
-	telemetry.ObserveReconcileStage(ctx, "feature_reconcile", featStart)
 	if featureName == "agentruntime" {
 		// The feature owns and persists its conditions, including all error paths.
 		// A second generic write would churn status or manufacture Ready=True.
@@ -247,7 +255,7 @@ func (r *AIServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		if !featurecommon.IsCurrentServiceReady(ai) {
 			// Backend watches drive normal progress. This bounded fallback covers
 			// missed observations and stops once the current generation is ready.
-			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+			return ctrl.Result{RequeueAfter: agentRuntimeRequeueDelay}, nil
 		}
 		telemetry.ObserveReconcileResult(ctx, "success")
 		return ctrl.Result{}, nil
