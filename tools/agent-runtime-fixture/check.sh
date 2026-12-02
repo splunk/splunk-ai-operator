@@ -30,6 +30,13 @@ for c in "$SVC Ready" "$SVC AgentRuntimeNetworkPolicyReady" "$PLAT-slim Ready" "
   check "AIService $1 $2=True" bash -c "$KUBECTL get aiservice $1 -n $NS -o json | jq -e '.status.conditions[]? | select(.type==\"$2\" and .status==\"True\")'"
 done
 check "NetworkPolicy $SVC-network present" K get networkpolicy "$SVC-network" -n "$NS"
+# Product route: AITK (in the in-cluster Splunk pod) must reach SLIM's API over the network.
+# Any HTTP status counts as reachable; a bare GET is expected to be refused by SLIM's auth.
+SPLUNK_POD=$(K get pod -n "$AI_NS" -l app.kubernetes.io/instance=splunk-splunk-standalone-standalone -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
+slim_url="http://$PLAT-slim-slim-service.$NS.svc.cluster.local:8080/"
+code=$(K exec -n "$AI_NS" "$SPLUNK_POD" -- curl -s -o /dev/null -w '%{http_code}' --max-time 8 "$slim_url" 2>/dev/null)
+if [[ -n $code && $code != 000 ]]; then pass "SLIM reachable from AITK (Splunk pod): HTTP $code from $slim_url"
+else fail "SLIM reachable from AITK (Splunk pod): no response from $slim_url"; fi
 if [[ $profile == cpuonly ]]; then
   check "fixture default-deny NetworkPolicy present" K get networkpolicy fixture-default-deny -n "$NS"
   check "no Ray objects under cpuOnly" bash -c "[ -z \"\$($KUBECTL get rayservice,raycluster -n $NS -o name 2>/dev/null)\" ]"
@@ -46,9 +53,12 @@ check "AGENT_LOADERS maps agent-builder (MPR-282 workaround)" bash -c "$KUBECTL 
 
 # 2. Air gap from the AgentRuntime pod
 for u in https://pypi.org/simple/ https://huggingface.co http://1.1.1.1; do
+  # Blocked only on a transport failure. An HTTP response of any status, error statuses included,
+  # proves the destination is reachable.
   check "public egress blocked from AgentRuntime: $u" X python3 -c "
-import sys,urllib.request
+import sys,urllib.request,urllib.error
 try: urllib.request.urlopen('$u',timeout=6); sys.exit(1)
+except urllib.error.HTTPError: sys.exit(1)
 except Exception: sys.exit(0)"
 done
 

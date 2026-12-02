@@ -26,7 +26,7 @@ fullfeature-dev controller):
 ```
 
 Expected health signal: exit code 0 and the last line `FIXTURE HEALTHY: <profile>`, after
-21 (fullfeature) or 27 (cpuOnly) `PASS` lines with `--agent`. Anything else is a fixture problem, not a
+22 (fullfeature) or 28 (cpuOnly) `PASS` lines with `--agent`. Anything else is a fixture problem, not a
 product result: the script names each failed dependency as `FIXTURE BLOCKER: <check>` and exits 1.
 Report it against MPR-196 instead of failing the product case. A `WARN` about the cpuOnly pull secret
 means: run `cpuonly/setup.sh pull-secret` before a test that may pull images.

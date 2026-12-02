@@ -29,3 +29,4 @@ code=$(curl -sk --netrc-file $T/user.netrc -o $T/tok.json -w %{http_code} -X POS
 code=$($A -X POST https://localhost:8089/services/mcp_token/tokens -H "Content-Type: application/json" -d '{"expires_on":"+30d","username":"mpr196-nomcp"}'); st "mint token for mpr196-nomcp (as admin)" $code
 [ "$code" = 200 ] || [ "$code" = 201 ] && python3 -c 'import json,sys;t=json.load(open(sys.argv[1]))["token"];open(sys.argv[2],"w").write(t);print("nomcp token length",len(t))' $T/out $T/nomcp.token || head -c 300 $T/out
 rm -f $T/admin.netrc $T/user.netrc $T/tok.json $T/out $T/events; ls $T
+[ -s $T/mcp.token ] && [ -s $T/nomcp.token ] || { echo "token minting failed"; exit 1; }
