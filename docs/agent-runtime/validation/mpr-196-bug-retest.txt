@@ -1,0 +1,238 @@
+MPR-196 fixture: retest of MPR-282, MPR-283, MPR-284 and MPR-286 after the fix (PR #304), and full fixture rerun
+Cluster: fullfeature-dev, 2026-12-02. No credential value appears in this file.
+
+Operator: ml-platform/splunk-ai-operator:202612020958-281b7eb32769
+  sha256:a459c18de7c72c7115188ca4ef1bf9b3ff48b7cf4383b047d416c2b3488fcd9c
+  built from ai-agent-runtime 281b7eb (merge of PR #304: 06d5211, 3f09343, a944a82); no CRD, RBAC or webhook change since 30fbdd0
+Runtime candidate (MPR-188 revision 6): ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
+Carrier candidate (MPR-188 revision 6): ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
+Unchanged: schema-setup 13d4feaa..., slim-api 773224fe..., llama-cpp-server 6c74f112..., model 56c1fa49...
+Unit tests (local, e2e excluded): go build, go vet and go test on the rebased branch: 25 packages ok, exit 0.
+Backup before the swap: controller ~/mpr196/backup-20261202T100122Z (operator Deployment, all AIPlatforms and AIServices).
+
+######## MPR-283: upgrade preflight and SLIM issuer CA reference
+New operator binary, --check-agentruntime-upgrade, against the live cluster BEFORE the operator swap:
+  both profiled platforms set caCertRef=splunk-issuer-ca
+  -> "AgentRuntime upgrade preflight passed", exit=0
+caCertRef removed from AIPlatform mpr261-cpuonly (JSON patch with a test op), preflight again:
+  -> "AgentRuntime upgrade preflight failed: AIPlatform mpr261-cpuonly/mpr261-cpuonly:
+      spec.splunkConfiguration.caCertRef.name must name a Secret in the SLIM namespace for issuer trust", exit=1
+caCertRef restored -> "AgentRuntime upgrade preflight passed", exit=0
+The upgrade procedure (disruption-and-network-policy.md, steps 3 and 4) now lists the CA reference.
+Behaviour without caCertRef after an upgrade is unchanged by design (SLIM is not served); the fix is the preflight.
+
+######## Operator swap
+Image and RELATED_IMAGE_AGENT_RUNTIME_BASE(_V2_0_0) / _PROVIDER_MLTK set to the values above.
+The first pull failed: splunk-ai-operator-system/ecr-registry-secret was a one-off copy from 2026-11-30 (expired);
+copied the current ai-platform/ecr-registry-secret (kept fresh by fullfeature-ecr-refresh), rollout completed.
+After the swap: both AIPlatforms Ready, all 5 AIServices Ready, both SLIM AgentRouteAvailable=True,
+both runtimes on 2784d621 + carrier 5cb890c6.
+
+######## MPR-282: AGENT_LOADERS rendered by the operator
+With the old workaround still in the feature env: runtime env = one AGENT_LOADERS (the feature value), no AGENT_MODULE.
+Workaround removed from both AIPlatforms (feature env now {}; generations 3 -> 4):
+  ai-platform     env: AGENT_LOADERS={"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}
+  mpr261-cpuonly  env: AGENT_LOADERS={"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}
+  no AGENT_MODULE on either; the rendered pod spec equals the old hand-set one, so the pods did not restart.
+Override: feature env AGENT_LOADERS = a map with a third alias "fixture-alias"
+  -> rendered exactly once with the custom value; removing it -> default map again.
+Agent runs with agentId agent-builder (the ID SLIM sends) succeed on both profiles without any workaround (below).
+
+######## MPR-284: removing the feature
+AIPlatform mpr261-cpuonly spec.features -> [] (removing only agentruntime is refused by the cpuOnly webhook):
+  AIServices gone after ~2 s; the runtime's 9 owned objects -> 0; platform Ready=True
+  operator log after the change: "networkPolicy: Required value" 0, "cannot persist runtime status" 0
+  remaining: SLIM AIService logs 3 ERROR lines once: "the published agent route no longer has a configured AgentRuntime" (see Observations)
+Whole operator log since the swap (1236 lines, 0 restarts, covers two namespace resets too): "networkPolicy: Required value" 0.
+
+######## MPR-286: cpuOnly Splunk issuer without HEC
+1. The ticket's configuration on the live platform (no splunk-mpr261-cpuonly-secret in the namespace):
+   splunkConfiguration: endpoint https://splunk-splunk-standalone-standalone-service.ai-platform.svc.cluster.local:8089,
+   secretRef {name: splunk-splunk-standalone-standalone-secret-v1, namespace: ai-platform}, caCertRef splunk-issuer-ca
+   -> AIPlatform Ready=True (observedGeneration 5); both AIServices ValidateReady=True; SLIM IssuerTrustReady=True, AgentRouteAvailable=True
+2. The fixture's configuration (endpoint + caCertRef, no secretRef, no trustedIssuers) in the clean rebuild below -> Ready.
+Operator log since the swap: HEC / namespace-scoped Secret errors 0.
+
+######## Full fixture rerun with the workarounds removed
+Fixture changes: cpuonly/platform.yaml drops AGENT_LOADERS and uses endpoint instead of trustedIssuers;
+fullfeature/setup.sh no longer adds AGENT_LOADERS; check.sh verifies the operator-rendered map;
+both setup scripts also wait for SLIM AgentRouteAvailable (the first rebuild ran check.sh 23 s before the
+SLIM pod served: platform Ready does not wait for SLIM; 2 named FIXTURE BLOCKERs, exit 1; route available at
++23 s). Second clean rebuild:
+
+######## rebuild run 2026-12-02T10:32:24Z, fixture tree sha256: b232e4ae5ba186c2
+######## 1. before reset
+aiplatform.ai.splunk.com/mpr261-cpuonly
+aiservice.ai.splunk.com/mpr261-cpuonly-agentruntime-mltk
+aiservice.ai.splunk.com/mpr261-cpuonly-slim
+deployment.apps/checkpoint-db
+deployment.apps/cpu-llm
+deployment.apps/mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment
+deployment.apps/mpr261-cpuonly-slim-slim-deployment
+-- shared state that must not change:
+fullfeature platform generation=4
+secret ai-platform/mpr196-splunk-mcp resourceVersion=3804892
+secret ai-platform/mpr196-splunk-mcp-nomcp resourceVersion=3804893
+secret ai-platform/splunk-issuer-ca resourceVersion=3363860
+secret ai-platform/fullfeature-postgres resourceVersion=2312
+######## 2. reset.sh cpuonly
+10:32:25Z AIPlatform mpr261-cpuonly deleted
+10:33:21Z namespace mpr261-cpuonly deleted
+exit=0
+Error from server (NotFound): namespaces "mpr261-cpuonly" not found
+######## 3. cpuonly/setup.sh (from pinned private artifacts)
+10:33:22Z namespace mpr261-cpuonly, fixture NetworkPolicies and checkpoint-db applied
+10:33:22Z ecr-registry-secret and splunk-issuer-ca copied from ai-platform
+10:33:22Z checkpoint Secret mltk-postgres-conn created (generated password, not printed)
+10:33:23Z deploy/checkpoint-db ready
+10:33:30Z deploy/cpu-llm ready
+10:33:30Z AIPlatform mpr261-cpuonly applied; waiting for Ready
+10:34:05Z AIPlatform mpr261-cpuonly Ready
+10:34:05Z SLIM AgentRouteAvailable
+exit=0 setup took 44s
+######## 4. pulled images and sources
+checkpoint-db-85cc764d49-hplv6	docker.io/library/postgres@sha256:2d5c77ae9b0e0944ffb92f8d8fc2fa2edb215cb0976da8bac34df917af417e87
+cpu-llm-586954db64-tv625	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/llama-cpp-server@sha256:6c74f112381fbee304b5745b2ee0893bacd1a3dfe8cbda66e68bffebe810f0c7
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-d8jhhj	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-d8jhhj	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
+mpr261-cpuonly-agentruntime-mltk-schema-8b135a8465b03b61-qprvv	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
+mpr261-cpuonly-slim-slim-deployment-55cc6cb977-g8jf8	658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c
+model image volume: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/mpr196-llm-model@sha256:56c1fa49e34f80f3fec57e46495dd9c11d4c9cfa45464937da14abf792742ed8
+checkpoint-db-85cc764d49-hplv6: Container image "docker.io/library/postgres@sha256:2d5c77ae9b0e0944ffb92f8d8fc2fa2edb215cb0976da8bac34df917af417e87" already present on machine and can be accessed by the pod
+cpu-llm-586954db64-tv625: Container image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/llama-cpp-server@sha256:6c74f112381fbee304b5745b2ee0893bacd1a3dfe8cbda66e68bffebe810f0c7" already present on machine and can be accessed by the pod
+cpu-llm-586954db64-tv625: Container image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/mpr196-llm-model@sha256:56c1fa49e34f80f3fec57e46495dd9c11d4c9cfa45464937da14abf792742ed8" already present on machine and can be accessed by the pod
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-d8jhhj: Container image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4" already present on m
+mpr261-cpuonly-agentruntime-mltk-agentruntime-deployment-d8jhhj: Container image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e" already present on machine and can
+mpr261-cpuonly-agentruntime-mltk-schema-8b135a8465b03b61-qprvv: Container image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0" already present on mac
+mpr261-cpuonly-slim-slim-deployment-55cc6cb977-g8jf8: Container image "658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c" already present on machine and can be accessed by 
+-- PVCs in mpr261-cpuonly (expect none):
+No resources found in mpr261-cpuonly namespace.
+-- model file inside the LLM pod:
+total 2438756
+-rw-r--r-- 1 root root 2497280256 Jan  1  1970 Qwen3-4B-Q4_K_M.gguf
+7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5  /models/Qwen3-4B-Q4_K_M.gguf
+######## 5. check.sh cpuonly --agent
+== MPR-196 fixture check: profile=cpuonly namespace=mpr261-cpuonly 2026-12-02T10:34:09Z
+PASS  AIPlatform mpr261-cpuonly Ready
+PASS  AIPlatform status.profile=cpuOnly
+PASS  AIService mpr261-cpuonly-agentruntime-mltk Ready=True
+PASS  AIService mpr261-cpuonly-agentruntime-mltk AgentRuntimeNetworkPolicyReady=True
+PASS  AIService mpr261-cpuonly-slim Ready=True
+PASS  AIService mpr261-cpuonly-slim AgentRouteAvailable=True
+PASS  NetworkPolicy mpr261-cpuonly-agentruntime-mltk-network present
+PASS  SLIM reachable from AITK (Splunk pod): HTTP 400 from http://mpr261-cpuonly-slim-slim-service.mpr261-cpuonly.svc.cluster.local:8080/
+PASS  fixture default-deny NetworkPolicy present
+PASS  no Ray objects under cpuOnly
+PASS  internal LLM deployment cpu-llm has an available replica
+PASS  ecr-registry-secret copy is 0 min old (< 12 h)
+PASS  operator-rendered AGENT_LOADERS maps agent-builder, no AGENT_MODULE
+PASS  public egress blocked from AgentRuntime: https://pypi.org/simple/
+PASS  public egress blocked from AgentRuntime: https://huggingface.co
+PASS  public egress blocked from AgentRuntime: http://1.1.1.1
+PASS  internal LLM: PASS model=qwen3-4b /models=['qwen3-4b'] reply='fixture-ok' tokens 18/3 0.39s
+PASS  hosted LLM: PASS model=gpt_oss_20b /models=(no /models route: 404) reply='fixture-ok' tokens 73/18 0.10s
+PASS  Splunk MCP: no token rejected (401)
+PASS  Splunk MCP: invalid token rejected (401)
+PASS  Splunk MCP: user without mcp_tool_execute rejected (403)
+PASS  Splunk MCP: initialize 200
+PASS  Splunk MCP: tools/list includes splunk_run_query
+PASS  Splunk MCP: splunk_run_query on mpr196_fixture returns count 5
+PASS  Splunk MCP: write command (outputlookup) refused
+PASS  agent run internal LLM: label=cpuonly-internal model=qwen3-4b 31.0s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The search found a count of 5 events from the index `mpr196_fixture`.'
+PASS  agent run hosted LLM: label=cpuonly-hosted model=gpt_oss_20b 3.8s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total number of events in the `mpr196_fixture` index is **5**.'
+PASS  MCP token absent from mpr261-cpuonly pod logs and captures (0 matches)
+== 0 failed
+FIXTURE HEALTHY: cpuonly
+exit=0
+######## 6. shared state after
+fullfeature platform generation=4
+secret ai-platform/mpr196-splunk-mcp resourceVersion=3804892
+secret ai-platform/mpr196-splunk-mcp-nomcp resourceVersion=3804893
+secret ai-platform/splunk-issuer-ca resourceVersion=3363860
+secret ai-platform/fullfeature-postgres resourceVersion=2312
+######## total 204s, done 2026-12-02T10:35:49Z
+
+######## fullfeature/setup.sh (idempotency) and check.sh fullfeature --agent
+before: AIPlatform=4 agentruntime-mltk=6 saia=3 slim=4 runtimeDeploy=371 slimDeploy=4824
+setup: "agentruntime networkPolicy and caCertRef applied", "Ready", "SLIM AgentRouteAvailable", exit=0
+after:  AIPlatform=4 agentruntime-mltk=6 saia=3 slim=4 runtimeDeploy=371 slimDeploy=4824
+feature env: {}
+== MPR-196 fixture check: profile=fullfeature namespace=ai-platform 2026-12-02T10:36:15Z
+PASS  AIPlatform fullfeature-dev-ai-platform Ready
+PASS  AIPlatform status.profile=fullfeature
+PASS  AIService fullfeature-dev-ai-platform-agentruntime-mltk Ready=True
+PASS  AIService fullfeature-dev-ai-platform-agentruntime-mltk AgentRuntimeNetworkPolicyReady=True
+PASS  AIService fullfeature-dev-ai-platform-slim Ready=True
+PASS  AIService fullfeature-dev-ai-platform-slim AgentRouteAvailable=True
+PASS  NetworkPolicy fullfeature-dev-ai-platform-agentruntime-mltk-network present
+PASS  SLIM reachable from AITK (Splunk pod): HTTP 400 from http://fullfeature-dev-ai-platform-slim-slim-service.ai-platform.svc.cluster.local:8080/
+PASS  operator-rendered AGENT_LOADERS maps agent-builder, no AGENT_MODULE
+PASS  public egress blocked from AgentRuntime: https://pypi.org/simple/
+PASS  public egress blocked from AgentRuntime: https://huggingface.co
+PASS  public egress blocked from AgentRuntime: http://1.1.1.1
+PASS  hosted LLM: PASS model=gpt_oss_20b /models=(no /models route: 404) reply='fixture-ok' tokens 73/17 0.10s
+PASS  Splunk MCP: no token rejected (401)
+PASS  Splunk MCP: invalid token rejected (401)
+PASS  Splunk MCP: user without mcp_tool_execute rejected (403)
+PASS  Splunk MCP: initialize 200
+PASS  Splunk MCP: tools/list includes splunk_run_query
+PASS  Splunk MCP: splunk_run_query on mpr196_fixture returns count 5
+PASS  Splunk MCP: write command (outputlookup) refused
+PASS  agent run hosted LLM: label=fullfeature-hosted model=gpt_oss_20b 9.5s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total number of events in the `mpr196_fixture` index is **5**.'
+PASS  MCP token absent from ai-platform pod logs and captures (0 matches)
+== 0 failed
+FIXTURE HEALTHY: fullfeature
+
+######## Negative test: internal LLM scaled to 0, check.sh cpuonly
+check exit=1
+FAIL  internal LLM deployment cpu-llm has an available replica
+FAIL  internal LLM: FAIL URLError <urlopen error [Errno 110] Connection timed out> (http://cpu-llm.mpr261-cpuonly.svc.cluster.local:8080/v1)
+FIXTURE BLOCKER: internal LLM deployment cpu-llm has an available replica
+FIXTURE BLOCKER: internal LLM: FAIL URLError <urlopen error [Errno 110] Connection timed out> (http://cpu-llm.mpr261-cpuonly.svc.cluster.local:8080/v1)
+restored to 1 replica -> check exit=0, FIXTURE HEALTHY: cpuonly
+
+######## Final state: check.sh cpuonly --agent (after the override and negative tests)
+== MPR-196 fixture check: profile=cpuonly namespace=mpr261-cpuonly 2026-12-02T10:47:22Z
+PASS  AIPlatform mpr261-cpuonly Ready
+PASS  AIPlatform status.profile=cpuOnly
+PASS  AIService mpr261-cpuonly-agentruntime-mltk Ready=True
+PASS  AIService mpr261-cpuonly-agentruntime-mltk AgentRuntimeNetworkPolicyReady=True
+PASS  AIService mpr261-cpuonly-slim Ready=True
+PASS  AIService mpr261-cpuonly-slim AgentRouteAvailable=True
+PASS  NetworkPolicy mpr261-cpuonly-agentruntime-mltk-network present
+PASS  SLIM reachable from AITK (Splunk pod): HTTP 400 from http://mpr261-cpuonly-slim-slim-service.mpr261-cpuonly.svc.cluster.local:8080/
+PASS  fixture default-deny NetworkPolicy present
+PASS  no Ray objects under cpuOnly
+PASS  internal LLM deployment cpu-llm has an available replica
+PASS  ecr-registry-secret copy is 14 min old (< 12 h)
+PASS  operator-rendered AGENT_LOADERS maps agent-builder, no AGENT_MODULE
+PASS  public egress blocked from AgentRuntime: https://pypi.org/simple/
+PASS  public egress blocked from AgentRuntime: https://huggingface.co
+PASS  public egress blocked from AgentRuntime: http://1.1.1.1
+PASS  internal LLM: PASS model=qwen3-4b /models=['qwen3-4b'] reply='fixture-ok' tokens 18/3 0.27s
+PASS  hosted LLM: PASS model=gpt_oss_20b /models=(no /models route: 404) reply='fixture-ok' tokens 73/19 0.11s
+PASS  Splunk MCP: no token rejected (401)
+PASS  Splunk MCP: invalid token rejected (401)
+PASS  Splunk MCP: user without mcp_tool_execute rejected (403)
+PASS  Splunk MCP: initialize 200
+PASS  Splunk MCP: tools/list includes splunk_run_query
+PASS  Splunk MCP: splunk_run_query on mpr196_fixture returns count 5
+PASS  Splunk MCP: write command (outputlookup) refused
+PASS  agent run internal LLM: label=cpuonly-internal model=qwen3-4b 30.7s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The search found a count of 5 events from the index `mpr196_fixture`.'
+PASS  agent run hosted LLM: label=cpuonly-hosted model=gpt_oss_20b 3.8s tools=[('splunk_run_query', 'success')] splunk_count_5=True response='The total number of events in the `mpr196_fixture` index is **5**.'
+PASS  MCP token absent from mpr261-cpuonly pod logs and captures (0 matches)
+== 0 failed
+FIXTURE HEALTHY: cpuonly
+
+######## Observations (not part of the four bugs)
+1. SLIM AIService deletion logs errors: on feature removal "the published agent route no longer has a
+   configured AgentRuntime" (stage AgentRouteConfig), on platform deletion "fetching AIPlatform ... not found"
+   (stage Validate), each 3 ERROR lines once. The MPR-284 class of noise, on the SLIM side.
+2. "cannot persist runtime status; check API availability and operator permissions" is logged on the
+   runtime AIService whenever the platform spec changes or is created (5 times in this session). It is the
+   resourceVersion-conditioned status Update losing to a concurrent change; the next reconcile succeeds.
+   The message points at API availability and permissions instead of a conflict.
+3. "waiting for schema Job completion" is logged as ERROR (23 times) while a new runtime is created normally.
+4. AIPlatform Ready=True is reported before SLIM serves (23 s here). AgentRouteAvailable is the documented
+   route signal; the fixture now waits for it.
+5. The operator namespace's ecr-registry-secret is not refreshed by fullfeature-ecr-refresh (cluster operations, not product).

@@ -4,7 +4,9 @@ Scope: the reusable AI Tier LLM and Splunk MCP test fixture described in
 [mpr-196-fixture.md](mpr-196-fixture.md), with its consumer handoff in
 [mpr-196-handoff.md](mpr-196-handoff.md). Design source: the Agent-Runtime / AI-Tier Integration ERD
 (Confluence 1080352114691), §8.5, §14.4.1, §14.4.2 and §14.4.4. Everything ran on fullfeature-dev
-with the operator built from `ai-agent-runtime` at 30fbdd0 and the latest component images (pins below).
+first with the operator built from `ai-agent-runtime` at 30fbdd0, then retested on 2026-12-02 with the
+operator from 281b7eb, which fixes MPR-282, 283, 284 and 286, and the MPR-188 revision 6 runtime and
+carrier candidates (pins below).
 
 Sub-tasks: MPR-260 (fullfeature with the hosted LLM) and MPR-261 (cpuOnly with an internal and an
 external LLM). Their Jira comments hold the same evidence.
@@ -31,16 +33,17 @@ external LLM). Their Jira comments hold the same evidence.
 | Requests and responses | [validation/mpr-196-agent-runs.txt](validation/mpr-196-agent-runs.txt): the three runs above, request and full stream (token masked) |
 | `splunk/mcp-secrets.sh` rerun (2026-12-02, token renewal) | new tokens minted and the three Secrets rewritten; both `check.sh --agent` runs `FIXTURE HEALTHY` with them. The first rerun showed that `splunk-setup.sh` re-ingested the 5 fixture events (count 10, `check.sh` failed by name); the 5 duplicates were removed (a temporary `can_delete` user, deleted afterwards) and the script now ingests only into an empty index. A second rerun kept the count at 5 |
 | Codex review of PR #303 (2026-12-02), 4 findings, all fixed | (1) re-ingestion on token renewal: the fix above. (2) `mcp-secrets.sh` could overwrite working Secrets with empty tokens when minting failed: tokens are now read and checked before any Secret is written, and `splunk-setup.sh` exits 1 when a token is missing. A fake-`kubectl` test showed the old version exiting 0 with 3 Secrets overwritten; the new version exits 1 with none written, for a failed setup, a failed read and an invalid token. (3) cpuOnly SLIM was unreachable: the fixture's default-deny blocked all SLIM ingress, and `check.sh` missed it because the agent runs call the runtime on loopback. Confirmed live: Splunk (AITK) → cpuOnly SLIM timed out. Added `fixture-slim-ingress` (Splunk pod only, port 8080) and a `check.sh` reachability check: SLIM now answers from Splunk, the Ray head is still blocked, and removing the rule makes the check fail by name. (4) the public-egress probe treated an HTTP error response as blocked: reproduced with a local HTTP 403 server, fixed. Both `check.sh --agent` runs `FIXTURE HEALTHY` afterwards (22 and 28 PASS) |
+| Bug-fix retest (2026-12-02), operator `ai-agent-runtime` 281b7eb, runtime/carrier candidates revision 6 | [validation/mpr-196-bug-retest.txt](validation/mpr-196-bug-retest.txt). MPR-283: the new preflight passes with `caCertRef`, fails by name without it (exit 1), passes after restore. MPR-282: with the workaround removed from both platforms the operator renders `AGENT_LOADERS` (`agent-builder`, `mltk`), no `AGENT_MODULE`; a custom feature value is rendered once and wins. MPR-284: removing the features leaves no owned object after 2 s and logs no `networkPolicy` error. MPR-286: cpuOnly with the ticket's `endpoint` + `secretRef` is Ready without a HEC Secret. Fixture rerun without workarounds: clean cpuOnly rebuild 28 PASS in 204 s, fullfeature 22 PASS, `fullfeature/setup.sh` idempotent, negative test fails by name. The first rebuild exposed a fixture race (checks ran before SLIM served); both setup scripts now wait for `AgentRouteAvailable` |
 | First build (2026-11-30) | [validation/mpr-196-initial-runs.txt](validation/mpr-196-initial-runs.txt): images, health, egress, least privilege, LLM, MCP, agent runs, log scan for both profiles |
 
 ## Pinned artifacts
 
 | Artifact | Reference |
 |---|---|
-| Operator | `ml-platform/splunk-ai-operator@sha256:816375cb0e83f6328fdf561e1af0f3a11c532b4f2cb935cc8e3591fe72a076ba` (`ai-agent-runtime` 30fbdd0) |
-| AgentRuntime base | `ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423` (ai/ai-agent-runtime `main` 999ce8f) |
+| Operator | `ml-platform/splunk-ai-operator@sha256:a459c18de7c72c7115188ca4ef1bf9b3ff48b7cf4383b047d416c2b3488fcd9c` (tag `202612020958-281b7eb32769`, `ai-agent-runtime` 281b7eb). First build: `816375cb…` (30fbdd0) |
+| AgentRuntime base | `ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e` (tag `202612021050-22c5235f28a8`, MPR-188 candidate revision 6). First build: `dcb9dc89…` (ai/ai-agent-runtime `main` 999ce8f) |
 | Schema setup | `ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0` |
-| Launchpad carrier | `ml-platform/agent-runtime-provider-mltk@sha256:4fa619819ffff6efd8524b6f12c3857f4bce93ef183baf3ea6a9bb3c266ba021` (ML/mltk/mltk `es_runtime_agent_feature` 80a4256) |
+| Launchpad carrier | `ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4` (tag `202612021051-80a42569e0`, MPR-188 candidate revision 6). First build: `4fa61981…` (ML/mltk/mltk `es_runtime_agent_feature` 80a4256) |
 | SLIM | `ml-platform/slim-api@sha256:773224fe91f6b08e362ecc0539165038a685588c957beb2f93750842f4919a6c` (slim-api `feature/es-agent-runtime-slim-base` 074b791) |
 | llama.cpp server | `ml-platform/llama-cpp-server@sha256:6c74f112381fbee304b5745b2ee0893bacd1a3dfe8cbda66e68bffebe810f0c7` |
 | Model | `ml-platform/mpr196-llm-model@sha256:56c1fa49e34f80f3fec57e46495dd9c11d4c9cfa45464937da14abf792742ed8` (Qwen3-4B-Q4_K_M.gguf, file sha256 `7485fe6f…`) |
@@ -56,9 +59,13 @@ All `ml-platform/` images are in `658391232643.dkr.ecr.us-west-2.amazonaws.com`.
   all time, and the agent-run verdict requires the Splunk tool result itself to show count 5.
 - `splunk-setup.sh` was not idempotent for data: each run added 5 events. Fixed; see Runs.
 - Qwen3 needs thinking switched off in the chat template; `--reasoning-budget 0` leaves the reasoning in the answer.
-- Product defects found, filed under MPR-281: MPR-282 (`AGENT_LOADERS`), MPR-283 (SLIM `caCertRef` on
-  upgrade), MPR-284 (terminating runtime logs a `networkPolicy` error). Still to be filed: cpuOnly with
-  `splunkConfiguration.endpoint` + `secretRef` requires a HEC token Secret and ignores `secretRef`.
+- Product defects found, filed under MPR-281 for Kshitij: MPR-282 (`AGENT_LOADERS`), MPR-283 (SLIM `caCertRef`
+  on upgrade), MPR-284 (terminating runtime logs a `networkPolicy` error), MPR-286 (cpuOnly Validate needs a
+  HEC Secret). All four fixed in PR #304 and retested (Runs); the fixture's workarounds are removed.
+- Seen during the retest, outside those four (evidence file, "Observations"): SLIM's AIService logs errors
+  while it is deleted; "cannot persist runtime status" names API availability or permissions when the cause
+  is a status write conflict; a normal schema-Job wait is logged as ERROR; AIPlatform `Ready` comes before SLIM
+  serves.
 
 ## Exceptions
 
