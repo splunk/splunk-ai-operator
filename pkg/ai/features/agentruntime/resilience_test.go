@@ -234,6 +234,71 @@ func TestAgentRuntimeStopsReconcilingBeforeThePlatformPrunesItsChild(t *testing.
 	require.Empty(t, runtimePolicy.Spec.Egress)
 }
 
+// MPR-288: with background propagation the platform is gone before garbage
+// collection marks its children. A child reconciled in that window, or one whose
+// platform was replaced or is being deleted, writes nothing and reports no error.
+func TestAgentRuntimeLeavesAChildOfAGonePlatformToGarbageCollection(t *testing.T) {
+	policy := testNetworkPolicy()
+	policy.SLIM = nil
+	feature := aiv1.FeatureSpec{Name: "agentruntime", Provider: "mltk", NetworkPolicy: policy}
+	for name, change := range map[string]func(context.Context, client.Client, *aiv1.AIPlatform){
+		"platform deleted": func(ctx context.Context, c client.Client, p *aiv1.AIPlatform) {
+			require.NoError(t, c.Delete(ctx, p))
+		},
+		"platform replaced under the same name": func(ctx context.Context, c client.Client, p *aiv1.AIPlatform) {
+			require.NoError(t, c.Delete(ctx, p))
+			replacement := &aiv1.AIPlatform{
+				ObjectMeta: metav1.ObjectMeta{Name: p.Name, Namespace: p.Namespace, UID: "another-platform"},
+				Spec:       aiv1.AIPlatformSpec{Features: []aiv1.FeatureSpec{feature, {Name: "slim"}}},
+			}
+			require.NoError(t, c.Create(ctx, replacement))
+		},
+		"platform being deleted": func(ctx context.Context, c client.Client, p *aiv1.AIPlatform) {
+			p.Finalizers = []string{"test.splunk.com/keep"}
+			require.NoError(t, c.Update(ctx, p))
+			require.NoError(t, c.Delete(ctx, p))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			scheme := buildAgentRuntimeTestScheme(t)
+			platform := &aiv1.AIPlatform{
+				ObjectMeta: metav1.ObjectMeta{Name: "stack", Namespace: "default", UID: "platform-uid"},
+				Spec:       aiv1.AIPlatformSpec{Features: []aiv1.FeatureSpec{feature, {Name: "slim"}}},
+			}
+			ai := &aiv1.AIService{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: FeatureAIServiceName(platform.Name, feature.Provider), Namespace: platform.Namespace,
+					UID: "runtime-uid", Generation: 2,
+					OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(platform, aiv1.GroupVersion.WithKind("AIPlatform"))},
+				},
+				Spec: aiv1.AIServiceSpec{Feature: feature},
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(ai).WithObjects(ai, platform).Build()
+			r := &AgentRuntimeReconciler{Client: c, Scheme: scheme}
+			require.NoError(t, r.reconcileNetworkPolicies(ctx, ai))
+			require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(ai), ai))
+			policyName, _, _ := ManagedResourceNames(ai.Name)
+			policyKey := client.ObjectKey{Namespace: ai.Namespace, Name: policyName}
+			before := &networkingv1.NetworkPolicy{}
+			require.NoError(t, c.Get(ctx, policyKey, before))
+			beforeVersion := ai.ResourceVersion
+
+			require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(platform), platform))
+			change(ctx, c, platform)
+			require.Nil(t, ai.DeletionTimestamp)
+			require.NoError(t, r.Reconcile(ctx, ai))
+
+			stored := &aiv1.AIService{}
+			require.NoError(t, c.Get(ctx, client.ObjectKeyFromObject(ai), stored))
+			require.Equal(t, beforeVersion, stored.ResourceVersion, "no status write")
+			after := &networkingv1.NetworkPolicy{}
+			require.NoError(t, c.Get(ctx, policyKey, after))
+			require.Equal(t, before, after)
+		})
+	}
+}
+
 func TestAgentRuntimeMetricsOptOutRemovesOnlyOwnedMonitor(t *testing.T) {
 	ctx := context.Background()
 	scheme := buildAgentRuntimeTestScheme(t)
