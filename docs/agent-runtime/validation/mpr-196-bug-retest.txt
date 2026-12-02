@@ -224,7 +224,7 @@ PASS  MCP token absent from mpr261-cpuonly pod logs and captures (0 matches)
 == 0 failed
 FIXTURE HEALTHY: cpuonly
 
-######## Observations (not part of the four bugs)
+######## Observations (not part of the four bugs; items 1-3 filed as MPR-287 under MPR-281)
 1. SLIM AIService deletion logs errors: on feature removal "the published agent route no longer has a
    configured AgentRuntime" (stage AgentRouteConfig), on platform deletion "fetching AIPlatform ... not found"
    (stage Validate), each 3 ERROR lines once. The MPR-284 class of noise, on the SLIM side.
