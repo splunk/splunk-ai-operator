@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	jsonpatch "github.com/evanphx/json-patch/v5"
+	"github.com/splunk/splunk-ai-operator/internal/candidatecontract"
 	"github.com/splunk/splunk-ai-operator/internal/imagesnapshot"
 	"github.com/splunk/splunk-ai-operator/internal/runtimetransition"
 	"github.com/stretchr/testify/require"
@@ -46,27 +47,52 @@ func TestPreflightTransitionCommand(t *testing.T) {
 			}
 			baseYAML, err := os.ReadFile("../../config/agent-runtime/candidate-manifest.yaml")
 			require.NoError(t, err)
-			targetYAML := strings.NewReplacer(
-				"name: mpr-188-initial", "name: test-target",
-				"compatibilityPair: mpr188-initial", "compatibilityPair: test-target",
-				"runtimeVersion: v2.0.0", "runtimeVersion: v2.1.0",
-				"agent-runtime:202609221052-eae3b33005a5", "agent-runtime:test-target",
-			).Replace(string(baseYAML))
+			var targetCandidate candidatecontract.Manifest
+			require.NoError(t, yaml.Unmarshal(baseYAML, &targetCandidate))
+
+			baseEnvKey := func(candidate *candidatecontract.Manifest) string {
+				for key := range candidate.OperatorEnvironment() {
+					if strings.HasPrefix(key, "RELATED_IMAGE_AGENT_RUNTIME_BASE_") {
+						return key
+					}
+				}
+				t.Fatal("candidate must project a versioned base image input")
+				return ""
+			}
+			baselineVersion := targetCandidate.Spec.RuntimeVersion
+			baselineEnvKey := baseEnvKey(&targetCandidate)
+			baselineBase := targetCandidate.Spec.Components["runtimeBase"]
+			targetCandidate.Metadata.Name = "test-target"
+			targetCandidate.Spec.CompatibilityPair = "test-target"
+			targetCandidate.Spec.RuntimeVersion = "v2.1.0-test-target"
+			targetBase := baselineBase
+			targetBase.Image = "registry.example/runtime-source:test-target"
+			targetCandidate.Spec.Components["runtimeBase"] = targetBase
+			targetYAML, err := yaml.Marshal(targetCandidate)
+			require.NoError(t, err)
 			baseline := write("baseline.yaml", string(baseYAML))
-			target := write("target.yaml", targetYAML)
+			target := write("target.yaml", string(targetYAML))
 
 			reg := &transitionRegistry{images: map[string]string{}}
-			pin := func(repo, char string) string {
-				digest := "sha256:" + strings.Repeat(char, 64)
+			pin := func(repo string, image candidatecontract.Component, char string) string {
+				parsed, err := imagesnapshot.ParseRef(image.Image)
+				require.NoError(t, err)
+				// Honor an existing pin. Tagged inputs use synthetic digests
+				// resolved by the same in-memory registry.
+				digest := parsed.Digest
+				if digest == "" {
+					digest = "sha256:" + strings.Repeat(char, 64)
+				}
 				ref := "registry.example/" + repo + "@" + digest
 				reg.images[ref] = digest
 				return ref
 			}
-			baseImage := pin("runtime", "a")
-			targetImage := pin("runtime", "b")
-			carrier := pin("carrier", "c")
-			schema := pin("schema", "d")
-			slim := pin("slim", "e")
+			baseImage := pin("runtime", baselineBase, "a")
+			targetImage := pin("runtime", targetBase, "b")
+			targetEnvLine := fmt.Sprintf("        - {name: %s, value: %q}\n", baseEnvKey(&targetCandidate), targetImage)
+			carrier := pin("carrier", targetCandidate.Spec.Components["launchpadCarrier"], "c")
+			schema := pin("schema", targetCandidate.Spec.Components["schemaSetup"], "d")
+			slim := pin("slim", targetCandidate.Spec.Components["slim"], "e")
 			operatorYAML := fmt.Sprintf(`apiVersion: apps/v1
 kind: Deployment
 metadata: {name: operator, namespace: operator}
@@ -76,13 +102,12 @@ spec:
       containers:
       - name: manager
         env:
-        - {name: RELATED_IMAGE_AGENT_RUNTIME_BASE_V2_0_0, value: "%s"}
-        - {name: RELATED_IMAGE_AGENT_RUNTIME_BASE_V2_1_0, value: "%s"}
-        - {name: RELATED_IMAGE_AGENT_RUNTIME_PROVIDER_MLTK, value: "%s"}
+        - {name: %s, value: "%s"}
+%s        - {name: RELATED_IMAGE_AGENT_RUNTIME_PROVIDER_MLTK, value: "%s"}
         - {name: RELATED_IMAGE_AGENT_RUNTIME_SCHEMA_SETUP, value: "%s"}
         - {name: RELATED_IMAGE_SLIM_API, value: "%s"}
         - {name: RELATED_AGENT_RUNTIME_MODULE_PROVIDER_MLTK, value: "agentcore_operations.loader:MLTKAgentLoader"}
-`, baseImage, targetImage, carrier, schema, slim)
+`, baselineEnvKey, baseImage, targetEnvLine, carrier, schema, slim)
 			operator := write("manager.yaml", operatorYAML)
 
 			approval := runtimetransition.Approval{
@@ -92,7 +117,7 @@ spec:
 					CandidateSHA256: imagesnapshot.Checksum(baseYAML), BaseDigest: reg.images[baseImage],
 				},
 				Target: runtimetransition.CandidateApproval{
-					CandidateSHA256: imagesnapshot.Checksum([]byte(targetYAML)), BaseDigest: reg.images[targetImage], LogLevel: "warning",
+					CandidateSHA256: imagesnapshot.Checksum(targetYAML), BaseDigest: reg.images[targetImage], LogLevel: "warning",
 				},
 				CarrierDigest: reg.images[carrier], SchemaDigest: reg.images[schema], SLIMDigest: reg.images[slim],
 			}
@@ -119,8 +144,8 @@ spec:
 				}
 				return config
 			}
-			basePlatform := platform("v2.0.0", "")
-			targetPlatform := platform("v2.1.0", "warning")
+			basePlatform := platform(baselineVersion, "")
+			targetPlatform := platform(targetCandidate.Spec.RuntimeVersion, "warning")
 			from := write("from.yaml", basePlatform)
 			to := write("to.yaml", targetPlatform)
 			invoke := func(direction, from, to, operator string, flags ...string) (int, string, string) {
@@ -172,7 +197,7 @@ spec:
 			}
 
 			t.Run("stage only a new target alias", func(t *testing.T) {
-				currentYAML := strings.ReplaceAll(operatorYAML, fmt.Sprintf("        - {name: RELATED_IMAGE_AGENT_RUNTIME_BASE_V2_1_0, value: %q}\n", targetImage), "")
+				currentYAML := strings.Replace(operatorYAML, targetEnvLine, "", 1)
 				currentPath := write("current-operator.yaml", currentYAML)
 				exit, out, report := invoke(runtimetransition.Upgrade, from, to, operator, "--current-operator", currentPath)
 				require.Zero(t, exit, report)
