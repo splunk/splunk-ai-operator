@@ -62,7 +62,7 @@ All `ml-platform/` images are in `658391232643.dkr.ecr.us-west-2.amazonaws.com`.
 - Product defects found, filed under MPR-281 for Kshitij: MPR-282 (`AGENT_LOADERS`), MPR-283 (SLIM `caCertRef`
   on upgrade), MPR-284 (terminating runtime logs a `networkPolicy` error), MPR-286 (cpuOnly Validate needs a
   HEC Secret). All four fixed in PR #304 and retested (Runs); the fixture's workarounds are removed.
-- Seen during the retest, outside those four (evidence file, "Observations"): SLIM's AIService logs errors
+- Seen during the retest, outside those four, filed as MPR-287 (evidence file, "Observations"): SLIM's AIService logs errors
   while it is deleted; "cannot persist runtime status" names API availability or permissions when the cause
   is a status write conflict; a normal schema-Job wait is logged as ERROR; AIPlatform `Ready` comes before SLIM
   serves.
