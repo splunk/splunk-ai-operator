@@ -9,6 +9,24 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+type runtimeStatusConflict struct{ error }
+
+func (e *runtimeStatusConflict) Unwrap() error { return e.error }
+
+// IsReconcileRetry reports a normal schema wait or a race writing runtime
+// status. Joined errors still go through error reporting because they include
+// a failure that requires attention.
+func IsReconcileRetry(err error) bool {
+	switch outcome := err.(type) {
+	case *runtimeStatusConflict:
+		return true
+	case *schemaStageError:
+		return outcome.reason == "Pending" || outcome.reason == "Superseded"
+	default:
+		return false
+	}
+}
+
 // safeRuntimeError is the boundary before errors leave the feature and reach
 // controller-runtime's logger. API Status details may contain the rejected
 // object, so retain only retry-relevant classification and a controlled message.
