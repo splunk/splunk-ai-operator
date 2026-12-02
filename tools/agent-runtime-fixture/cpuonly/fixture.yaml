@@ -1,0 +1,111 @@
+# cpuOnly fixture base: test-owned namespace, fixture-enforced air gap, throwaway checkpoint database.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: @CPU_NS@
+  labels: {mpr196-fixture: "true"}
+---
+# Nothing in the namespace sends or receives traffic unless an allow rule below,
+# or the operator's AgentRuntime NetworkPolicy, permits it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: fixture-default-deny, namespace: @CPU_NS@}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: fixture-allow-dns, namespace: @CPU_NS@}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {k8s-app: kube-dns}}
+    ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: fixture-cpu-llm-ingress, namespace: @CPU_NS@}
+spec:
+  podSelector: {matchLabels: {app: cpu-llm}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {matchLabels: {app: @CPU_PLATFORM@-agentruntime-mltk, component: @CPU_PLATFORM@-agentruntime-mltk}}
+    ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: fixture-checkpoint-db-ingress, namespace: @CPU_NS@}
+spec:
+  podSelector: {matchLabels: {app: checkpoint-db}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {matchLabels: {app: @CPU_PLATFORM@-agentruntime-mltk}}
+    ports: [{port: 5432, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: fixture-slim-egress, namespace: @CPU_NS@}
+spec:
+  podSelector: {matchLabels: {app: @CPU_PLATFORM@-slim}}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - podSelector: {matchLabels: {app: @CPU_PLATFORM@-agentruntime-mltk, component: @CPU_PLATFORM@-agentruntime-mltk}}
+    ports: [{port: 8080, protocol: TCP}]
+  - to:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: @AI_NS@}}
+      podSelector: {matchLabels: {app.kubernetes.io/instance: splunk-splunk-standalone-standalone}}
+    ports: [{port: 8089, protocol: TCP}]
+---
+# Product route AITK -> SLIM: AITK runs in the in-cluster Splunk, so only that pod may reach SLIM's API port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: fixture-slim-ingress, namespace: @CPU_NS@}
+spec:
+  podSelector: {matchLabels: {app: @CPU_PLATFORM@-slim, component: @CPU_PLATFORM@-slim}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: @AI_NS@}}
+      podSelector: {matchLabels: {app.kubernetes.io/instance: splunk-splunk-standalone-standalone}}
+    ports: [{port: 8080, protocol: TCP}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: checkpoint-db, namespace: @CPU_NS@}
+spec:
+  selector: {app: checkpoint-db}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: checkpoint-db, namespace: @CPU_NS@}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: checkpoint-db}}
+  template:
+    metadata: {labels: {app: checkpoint-db}}
+    spec:
+      nodeSelector: {splunk.ai/workload-type: cpu}
+      imagePullSecrets: [{name: ecr-registry-secret}]
+      securityContext: {runAsUser: 999, runAsGroup: 999, fsGroup: 999, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - name: postgres
+        image: @POSTGRES_IMAGE@
+        imagePullPolicy: IfNotPresent
+        env:
+        - {name: POSTGRES_DB, value: agentruntime}
+        - {name: POSTGRES_USER, value: agent}
+        - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: mltk-postgres-conn, key: PG_PASSWORD}}}
+        - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+        ports: [{containerPort: 5432}]
+        readinessProbe: {exec: {command: [pg_isready, -U, agent, -d, agentruntime]}, periodSeconds: 5}
+        resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: "1", memory: 1Gi}}
+        volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+      volumes: [{name: data, emptyDir: {}}]

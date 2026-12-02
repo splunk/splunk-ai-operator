@@ -1,0 +1,42 @@
+# cpuOnly AIPlatform with SLIM and the MLTK AgentRuntime.
+apiVersion: ai.splunk.com/v1
+kind: AIPlatform
+metadata: {name: @CPU_PLATFORM@, namespace: @CPU_NS@}
+spec:
+  profile: cpuOnly
+  objectStorage: {path: "s3://fullfeature-dev-658391232643-us-east-2", region: us-east-2}
+  images:
+    imagePullSecrets: [{name: ecr-registry-secret}]
+  sidecars: {envoy: false, otel: false, prometheusOperator: false}
+  cpuScheduler:
+    nodeSelector: {splunk.ai/workload-type: cpu}
+    tolerations: []
+  splunkConfiguration:
+    # The in-cluster Splunk is the JWT issuer for SLIM. cpuOnly sends no telemetry (otel off), so no
+    # HEC token or secretRef is needed (MPR-286, fixed in ai-agent-runtime 3f09343).
+    endpoint: https://splunk-splunk-standalone-standalone-service.@AI_NS@.svc.cluster.local:8089
+    caCertRef: {name: splunk-issuer-ca}
+  features:
+  - name: slim
+    version: "1.0.0"
+  - name: agentruntime
+    version: "0.1.0"
+    provider: mltk
+    runtimeVersion: v2.0.0
+    minReplicas: 1
+    maxReplicas: 2
+    targetCPUUtilization: 60
+    checkpointDbSecretRef: mltk-postgres-conn
+    networkPolicy:
+      metricsDisabled: true
+      dns: {namespace: kube-system, podSelector: {k8s-app: kube-dns}}
+      postgresql:
+        peer: {podSelector: {app: checkpoint-db}}
+        port: 5432
+      runtimeEgress:
+      - peer: {podSelector: {app: cpu-llm}}           # internal LLM
+        port: 8080
+      - peer: {namespace: @AI_NS@, podSelector: {ray.io/serve: "true"}}   # hosted gpt_oss_20b as the external BYO LLM
+        port: 8000
+      - peer: {namespace: @AI_NS@, podSelector: {app.kubernetes.io/instance: splunk-splunk-standalone-standalone}}  # Splunk MCP
+        port: 8089
