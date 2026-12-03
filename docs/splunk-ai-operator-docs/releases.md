@@ -95,6 +95,33 @@ docker pull ghcr.io/splunk/splunk-ai-operator:v0.2.0
 
 ---
 
+## GitLab image publishing and signing
+
+GitHub Actions publishes the release image to GHCR and Docker Hub until the
+GitLab image publisher is enabled.
+
+Configure a GitLab pull mirror to trigger pipelines for mirrored updates.
+Protect the `v*` tags and grant the mirror project production Docker signing
+for protected refs. Set these protected GitLab CI/CD variables:
+
+| Variable | Purpose |
+|---|---|
+| `BUILD_IMAGE` | Job image with Docker Buildx, jq, and `artifact-ci`. |
+| `SIGNING_SERVICE_ADDR` | Audience for the signing service job token. |
+| `DOCKERHUB_USER` and `DOCKERHUB_TOKEN` | Docker Hub credentials with write access to `splunk/splunk-ai-operator`. Mask the token. |
+| `GHCR_USER` and `GHCR_TOKEN` | GitHub Packages credentials with write access to `ghcr.io/splunk/splunk-ai-operator`. Mask the token. |
+
+Between releases, set `IMAGE_RELEASE_IN_GITLAB=true` as a protected variable in
+GitLab and as an Actions repository variable in GitHub. The next protected
+version tag starts the GitLab pipeline. It builds once with BuildKit provenance,
+publishes the same digest to both registries, and signs and verifies the Docker
+Hub image. Stable releases publish a minor-version alias in each registry.
+
+GitHub Actions waits for the GHCR image to report the release tag's commit
+before packaging Helm charts and release assets. Watch both pipelines to confirm
+packaging and signing succeeded. If signing fails after a successful push,
+retry `sign-dockerhub` to reuse the digest recorded by the publish job.
+
 ## Version Format
 
 We follow [Semantic Versioning 2.0.0](https://semver.org/):
