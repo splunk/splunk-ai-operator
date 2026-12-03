@@ -4,15 +4,20 @@ import (
 	"context"
 	"testing"
 
+	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
 	aiApi "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/splunk/splunk-ai-operator/pkg/ai/features/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/record"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -26,11 +31,28 @@ func newNetworkPolicyTestPlatform() *aiApi.AIPlatform {
 	}
 }
 
-func newNetworkPolicyTestReconciler(t *testing.T, p *aiApi.AIPlatform) *AIPlatformReconciler {
+func newNetworkPolicyTestReconciler(t *testing.T, p *aiApi.AIPlatform, objects ...client.Object) *AIPlatformReconciler {
 	t.Helper()
 	s := setupSchemeForTestsWithIngress()
-	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(p).Build()
-	return &AIPlatformReconciler{Client: fc, Scheme: s, Recorder: record.NewFakeRecorder(10)}
+	require.NoError(t, rayv1.AddToScheme(s))
+	fc := fake.NewClientBuilder().WithScheme(s).WithObjects(append(objects, p)...).Build()
+	return &AIPlatformReconciler{Client: fc, Scheme: s, Recorder: record.NewFakeRecorder(20)}
+}
+
+func rayServiceForPolicyTest(p *aiApi.AIPlatform) *rayv1.RayService {
+	return &rayv1.RayService{ObjectMeta: metav1.ObjectMeta{
+		Name: p.Name, Namespace: p.Namespace, UID: types.UID(p.Name + "-service"),
+		OwnerReferences: []metav1.OwnerReference{{
+			APIVersion: aiApi.GroupVersion.String(), Kind: "AIPlatform", Name: p.Name, UID: p.UID,
+		}},
+	}}
+}
+
+func rayClusterForPolicyTest(service *rayv1.RayService, name string) *rayv1.RayCluster {
+	return &rayv1.RayCluster{ObjectMeta: metav1.ObjectMeta{
+		Name: name, Namespace: service.Namespace, UID: types.UID(name + "-uid"),
+		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(service, rayv1.GroupVersion.WithKind("RayService"))},
+	}}
 }
 
 func getNetworkPolicy(t *testing.T, r *AIPlatformReconciler, name string) *networkingv1.NetworkPolicy {
@@ -120,22 +142,40 @@ func TestReconcileNetworkPolicies_KubeRayNamespaceFromEnv(t *testing.T) {
 
 func TestReconcileNetworkPolicies_RayServeWithIngress(t *testing.T) {
 	t.Setenv(ingressControllerNamespaceEnv, "")
+	ctx := context.Background()
 	p := newNetworkPolicyTestPlatform()
-	r := newNetworkPolicyTestReconciler(t, p)
-	reconcilePeers := func() []networkingv1.NetworkPolicyPeer {
-		require.NoError(t, r.ReconcileNetworkPolicies(context.Background(), p))
-		rules := getNetworkPolicy(t, r, "test-platform-ray-trusted-access").Spec.Ingress
-		require.Len(t, rules, 4)
-		return rules[3].From
-	}
-
-	basePeers := reconcilePeers()
+	p.Spec.Ingress = &aiApi.IngressSpec{Enabled: true}
+	other := p.DeepCopy()
+	other.Name, other.UID, other.Spec.Ingress = "other-platform", "other-platform-uid", nil
+	service, otherService := rayServiceForPolicyTest(p), rayServiceForPolicyTest(other)
+	active, otherCluster := rayClusterForPolicyTest(service, "active"), rayClusterForPolicyTest(otherService, "other")
+	active.Finalizers = []string{"test.example.com/hold"}
 	router := networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{
 		MatchLabels: map[string]string{"policy-group.network.openshift.io/ingress": ""},
 	}}
-	p.Spec.Ingress = &aiApi.IngressSpec{Enabled: true}
-	assert.ElementsMatch(t, append(basePeers, router), reconcilePeers())
+	legacy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{
+		Namespace: p.Namespace, Name: rayNetworkPolicyName(p),
+		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(p, aiApi.GroupVersion.WithKind("AIPlatform"))},
+	}, Spec: buildRayNetworkPolicySpec()}
+	legacy.Spec.Ingress[3].From = append(legacy.Spec.Ingress[3].From, router)
+	r := newNetworkPolicyTestReconciler(t, p, other, service, otherService, active, otherCluster, legacy)
 
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, other))
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
+	getScoped := func() *networkingv1.NetworkPolicy {
+		t.Helper()
+		policy := getNetworkPolicy(t, r, rayServeIngressPolicyName(p))
+		require.Len(t, policy.Spec.Ingress, 1)
+		assert.Equal(t, []int32{8000}, portNumbers(policy.Spec.Ingress[0].Ports))
+		return policy
+	}
+	scoped := getScoped()
+	assert.Equal(t, []networkingv1.NetworkPolicyPeer{router}, scoped.Spec.Ingress[0].From)
+	assert.Equal(t, buildRayNetworkPolicySpec(), getNetworkPolicy(t, r, rayNetworkPolicyName(p)).Spec)
+	selector, err := metav1.LabelSelectorAsSelector(&scoped.Spec.PodSelector)
+	require.NoError(t, err)
+	assert.True(t, selector.Matches(labels.Set{rayClusterLabel: active.Name, "ray.io/is-ray-node": "yes", "app.kubernetes.io/created-by": "kuberay-operator"}))
+	assert.False(t, selector.Matches(labels.Set{rayClusterLabel: otherCluster.Name, "ray.io/is-ray-node": "yes", "app.kubernetes.io/created-by": "kuberay-operator"}))
 	rec := r.Recorder.(*record.FakeRecorder)
 	var events []string
 	for len(rec.Events) > 0 {
@@ -148,13 +188,72 @@ func TestReconcileNetworkPolicies_RayServeWithIngress(t *testing.T) {
 	controller := networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{
 		MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress-nginx"},
 	}}
-	assert.ElementsMatch(t, append(basePeers, router, controller), reconcilePeers())
+	replacement := rayClusterForPolicyTest(service, "replacement")
+	require.NoError(t, r.Create(ctx, replacement))
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
+	scoped = getScoped()
+	assert.ElementsMatch(t, []networkingv1.NetworkPolicyPeer{router, controller}, scoped.Spec.Ingress[0].From)
+	assert.Equal(t, []string{"active", "replacement"}, scoped.Spec.PodSelector.MatchExpressions[0].Values)
 	for len(rec.Events) > 0 {
 		assert.NotContains(t, <-rec.Events, "IngressControllerNamespaceNotSet")
 	}
 
+	require.NoError(t, r.Delete(ctx, active))
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
+	assert.Equal(t, []string{"replacement"}, getScoped().Spec.PodSelector.MatchExpressions[0].Values)
 	p.Spec.Ingress.Enabled = false
-	assert.ElementsMatch(t, basePeers, reconcilePeers())
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
+	err = r.Get(ctx, client.ObjectKeyFromObject(scoped), &networkingv1.NetworkPolicy{})
+	assert.True(t, apierrors.IsNotFound(err))
+}
+
+func TestReconcileNetworkPolicies_WithholdsIngressOnLabelConflict(t *testing.T) {
+	t.Setenv(ingressControllerNamespaceEnv, "ingress-nginx")
+	ctx := context.Background()
+	p := newNetworkPolicyTestPlatform()
+	p.Spec.Ingress = &aiApi.IngressSpec{Enabled: true}
+	service := rayServiceForPolicyTest(p)
+	target := rayClusterForPolicyTest(service, "active")
+	foreign := rayClusterForPolicyTest(&rayv1.RayService{ObjectMeta: metav1.ObjectMeta{
+		Namespace: p.Namespace, Name: service.Name, UID: "foreign-service-uid",
+	}}, "foreign")
+	foreign.Spec.WorkerGroupSpecs = []rayv1.WorkerGroupSpec{{
+		Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{rayClusterLabel: target.Name}}},
+	}}
+	claimant := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+		Name: "foreign-worker", Namespace: p.Namespace,
+		Labels: map[string]string{
+			rayClusterLabel: target.Name, "ray.io/is-ray-node": "yes", "app.kubernetes.io/created-by": "kuberay-operator",
+		},
+		OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(foreign, rayv1.GroupVersion.WithKind("RayCluster"))},
+	}}
+	r := newNetworkPolicyTestReconciler(t, p, service, target, foreign, claimant)
+	key := client.ObjectKey{Namespace: p.Namespace, Name: rayServeIngressPolicyName(p)}
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
+	require.True(t, apierrors.IsNotFound(r.Get(ctx, key, &networkingv1.NetworkPolicy{})))
+	assert.Contains(t, <-r.Recorder.(*record.FakeRecorder).Events, "RayServeIngressLabelConflict")
+
+	require.NoError(t, r.Delete(ctx, claimant))
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
+	require.True(t, apierrors.IsNotFound(r.Get(ctx, key, &networkingv1.NetworkPolicy{})))
+
+	require.NoError(t, r.Delete(ctx, foreign))
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
+	policy := getNetworkPolicy(t, r, key.Name)
+	assert.Equal(t, []string{target.Name}, policy.Spec.PodSelector.MatchExpressions[0].Values)
+
+	// A customer-managed policy collision does not preserve a legacy broad grant.
+	policy.OwnerReferences = nil
+	require.NoError(t, r.Update(ctx, policy))
+	base := getNetworkPolicy(t, r, rayNetworkPolicyName(p))
+	base.Spec.Ingress[3].From = append(base.Spec.Ingress[3].From, rayServeIngressPeers()...)
+	require.NoError(t, r.Update(ctx, base))
+	require.ErrorIs(t, r.ReconcileNetworkPolicies(ctx, p), errNetworkPolicyOwnerConflict)
+	assert.Equal(t, buildRayNetworkPolicySpec(), getNetworkPolicy(t, r, base.Name).Spec)
+
+	p.Spec.Ingress.Enabled = false
+	require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
+	assert.Equal(t, policy.Spec, getNetworkPolicy(t, r, key.Name).Spec)
 }
 
 func TestReconcileNetworkPolicies_WeaviatePolicy(t *testing.T) {

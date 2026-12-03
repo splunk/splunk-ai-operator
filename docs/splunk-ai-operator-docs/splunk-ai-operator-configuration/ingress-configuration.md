@@ -344,15 +344,31 @@ Or simply omit the `ingress` field entirely.
 
 The operator creates the NetworkPolicy `<platform-name>-ray-trusted-access` for
 the Ray head and worker pods. Ray Serve (port 8000) does not authenticate
-callers, so the policy admits only these peers to it:
+callers, so this policy limits access to:
 
 - Pods in the AIPlatform namespace, such as SAIA and SLIM.
 - The KubeRay operator, which checks the Serve proxy of the Ray head pod.
-- Ingress peers added when `spec.ingress.enabled` is `true`.
-  - The OpenShift router, by the `policy-group.network.openshift.io/ingress: ""`
-    namespace label.
-  - Pods in the namespace set in the operator's `INGRESS_CONTROLLER_NAMESPACE`
-    environment variable.
+
+When `spec.ingress.enabled` is `true`, a separate
+`<platform-name>-ray-serve-ingress` policy admits these peers to port 8000 on
+verified RayClusters belonging to that AIPlatform:
+
+- The OpenShift router, by the `policy-group.network.openshift.io/ingress: ""`
+  namespace label.
+- Pods in the namespace set in the operator's `INGRESS_CONTROLLER_NAMESPACE`
+  environment variable.
+
+This policy uses KubeRay's existing Pod labels. It includes an owned
+replacement RayCluster as soon as it exists and retains the old cluster until
+its deletion begins. For standard Ray Pod templates, the policy change requires
+no Pod restart. When upgrading, wait for all operator-managed Ray policies in
+the namespace to reconcile before relying on the narrower external access.
+
+KubeRay owns the `ray.io/cluster`, `ray.io/is-ray-node`, and
+`app.kubernetes.io/created-by` labels on Ray Pods. If a legacy Ray template or
+Pod conflicts with the verified cluster identity, the operator emits
+`RayServeIngressLabelConflict` and withholds the external allowance for that
+cluster until the conflict clears.
 
 For an Ingress controller other than the OpenShift router, set
 `ingressControllerNamespace` in the values of the `splunk-ai-operator` Helm
@@ -383,6 +399,7 @@ The operator emits the following events for Ingress management:
 | `IngressCreated` | Normal | Ingress resource created successfully |
 | `IngressCreationFailed` | Warning | Failed to create/update Ingress |
 | `IngressControllerNamespaceNotSet` | Warning | With ingress enabled and `INGRESS_CONTROLLER_NAMESPACE` unset, the Ray Serve policy adds only the OpenShift router as an Ingress peer. |
+| `RayServeIngressLabelConflict` | Warning | A legacy Ray template or Pod conflicts with a verified cluster label. The operator withholds external access to that cluster. |
 
 ## Troubleshooting
 
@@ -422,7 +439,7 @@ kubectl get events -n ai-platform --field-selector involvedObject.name=<platform
 
 **Issue**: 502/504 Gateway errors
 - Check that the Ray NetworkPolicy admits your Ingress controller:
-  `kubectl get networkpolicy <platform-name>-ray-trusted-access -n ai-platform -o yaml`.
+  `kubectl get networkpolicy <platform-name>-ray-serve-ingress -n ai-platform -o yaml`.
   See [Network access from the Ingress controller](#network-access-from-the-ingress-controller).
 - Check Ray Serve service is ready: `kubectl get svc <platform-name>-serve -n ai-platform`
 - Increase timeout annotations (see NGINX example above)

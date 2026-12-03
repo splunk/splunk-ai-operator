@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
+	kuberayutils "github.com/ray-project/kuberay/ray-operator/controllers/ray/utils"
 	enterpriseApi "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/splunk/splunk-ai-operator/internal/telemetry"
 	"github.com/splunk/splunk-ai-operator/pkg/ai/podsecurity"
@@ -779,7 +781,7 @@ func (b *Builder) buildClusterConfig(ctx context.Context) (*rayv1.RayClusterSpec
 	// RayClusters contend with the stable RayService head Service.
 
 	head.Template.ObjectMeta.Annotations = annotations
-	head.Template.ObjectMeta.Labels = labels
+	head.Template.ObjectMeta.Labels = rayPodTemplateLabels(labels)
 
 	instanceFile := os.Getenv("INSTANCE_FILE")
 	if instanceFile == "" {
@@ -840,7 +842,7 @@ func (b *Builder) buildClusterConfig(ctx context.Context) (*rayv1.RayClusterSpec
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Annotations: annotations,
-					Labels:      labels,
+					Labels:      rayPodTemplateLabels(labels),
 				},
 				Spec: b.makeWorkerTemplate(cfg).Spec,
 			},
@@ -1154,6 +1156,16 @@ func SetImageRegistry(key, defaultValue string) string {
 		return val
 	}
 	return defaultValue
+}
+
+// KubeRay sets the identity labels used to select Ray pods. Leave those
+// labels unset in pod templates so platform metadata cannot override them.
+func rayPodTemplateLabels(labels map[string]string) map[string]string {
+	templateLabels := maps.Clone(labels)
+	delete(templateLabels, kuberayutils.RayClusterLabelKey)
+	delete(templateLabels, kuberayutils.RayNodeLabelKey)
+	delete(templateLabels, kuberayutils.KubernetesCreatedByLabelKey)
+	return templateLabels
 }
 
 func buildWorkerAnnotationsAndLabels(aiPlatform *enterpriseApi.AIPlatform, cfg InstanceDetail) (map[string]string, map[string]string) {
