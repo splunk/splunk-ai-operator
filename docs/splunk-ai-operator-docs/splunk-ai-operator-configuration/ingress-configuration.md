@@ -1,6 +1,6 @@
 # Ingress Configuration for AIPlatform
 
-This guide shows you how to expose your AI Platform services to the internet using Kubernetes Ingress.
+This guide shows how to expose the AIPlatform inference API using Kubernetes Ingress.
 
 For on-prem customer-managed FIPS ingress to the **SAIA** and **SLIM** endpoints
 used by Splunk AI Assistant and Splunk AI Toolkit, see the
@@ -47,16 +47,16 @@ After deployment:
 **With Ingress:**
 - ✅ Access from anywhere with your domain
 - ✅ Automatic HTTPS with cert-manager
-- ✅ Single IP for all services
-- ✅ Path-based routing (/, /dashboard, /weaviate)
+- ✅ One IP for multiple inference hostnames
+- ✅ Path-based routing to Ray Serve
 - ✅ Add authentication, rate limiting, CORS
 
 ## Overview
 
-The operator creates an Ingress resource that routes traffic to:
-- **/** → Ray Serve (port 8000) - Your AI inference API
-- **/dashboard** → Ray Dashboard (port 8265) - Monitoring UI
-- **/weaviate** → Weaviate (port 80) - Vector database
+The operator creates an Ingress resource that routes inference traffic to Ray
+Serve on port 8000. See
+[Network access from the Ingress controller](#network-access-from-the-ingress-controller)
+for the NetworkPolicy and controller namespace settings.
 
 ## Basic Configuration
 
@@ -80,15 +80,13 @@ spec:
         paths:
           - path: /
             pathType: Prefix
-          - path: /dashboard
-            pathType: Prefix
     tls:
       - hosts:
           - ai.example.com
         secretName: ai-platform-tls
 ```
 
-### Complete Example with Multiple Services
+### Complete Example with Multiple Inference Hostnames
 
 ```yaml
 apiVersion: ai.splunk.com/v1
@@ -124,16 +122,10 @@ spec:
           - path: /
             pathType: Prefix
 
-      # Dashboard access
-      - host: dashboard.example.com
+      # Alternate inference hostname
+      - host: inference-alt.example.com
         paths:
-          - path: /
-            pathType: Prefix
-
-      # Vector database access
-      - host: vectordb.example.com
-        paths:
-          - path: /
+          - path: /v1
             pathType: Prefix
 
     tls:
@@ -141,26 +133,23 @@ spec:
           - inference.example.com
         secretName: inference-tls
       - hosts:
-          - dashboard.example.com
-        secretName: dashboard-tls
-      - hosts:
-          - vectordb.example.com
-        secretName: vectordb-tls
+          - inference-alt.example.com
+        secretName: inference-alt-tls
 ```
 
 ## Path Routing
 
-The operator automatically routes paths to the appropriate service based on the path prefix:
+The operator selects the backend from the path configured in the Ingress.
 
-| Path Pattern | Routes To | Port | Purpose |
-|--------------|-----------|------|---------|
-| `/` (default) | Ray Serve | 8000 | AI inference endpoints |
-| `/dashboard` | Ray Dashboard | 8265 | Monitoring UI |
-| `/weaviate` | Weaviate | 80 | Vector database API |
+| Configured path | Backend | Service port | Ingress controller access |
+|-----------------|---------|--------------|---------------------------|
+| `/` or a custom inference path | Ray Serve | 8000 | Allowed for configured Ingress peers |
+| `/dashboard` or `/dashboard/*` | Ray dashboard | 8265 | Blocked by the Ray NetworkPolicy |
+| `/weaviate` or `/weaviate/*` | Weaviate | 80 | Blocked by the Weaviate NetworkPolicy |
 
-The operator's NetworkPolicies let the Ingress controller reach only Ray Serve,
-so only the `/` path works through the Ingress. See
-[Network access from the Ingress controller](#network-access-from-the-ingress-controller).
+Choose paths that your Ray Serve application handles. See
+[Network access from the Ingress controller](#network-access-from-the-ingress-controller)
+for controller access and diagnostic options.
 
 ### Custom Path Examples
 
@@ -171,17 +160,13 @@ spec:
     hosts:
       - host: ai.example.com
         paths:
-          # Ray Serve inference at root
-          - path: /
+          # Prefix served by the Ray application
+          - path: /v1
             pathType: Prefix
 
-          # Ray Dashboard
-          - path: /dashboard
-            pathType: Prefix
-
-          # Weaviate vector DB
-          - path: /weaviate
-            pathType: Prefix
+          # Exact endpoint served by the Ray application
+          - path: /api/inference
+            pathType: Exact
 ```
 
 ## IngressSpec Fields
@@ -231,7 +216,7 @@ ingress:
 
 #### IngressPath Fields
 
-- **`path`** (string) - URL path (e.g., `/`, `/dashboard`)
+- **`path`** (string) - URL path served by the application (e.g., `/`, `/v1`)
 - **`pathType`** (string) - Type of path matching:
   - `Prefix` - Match path prefix (recommended)
   - `Exact` - Match exact path only
@@ -361,12 +346,12 @@ The operator creates the NetworkPolicy `<platform-name>-ray-trusted-access` for
 the Ray head and worker pods. Ray Serve (port 8000) does not authenticate
 callers, so the policy admits only these peers to it:
 
-- pods in the AIPlatform namespace, such as SAIA and SLIM;
-- the KubeRay operator, which checks the Serve proxy of the Ray head pod;
-- only when `spec.ingress.enabled` is `true`, the Ingress controller:
-  - the OpenShift router, by the `policy-group.network.openshift.io/ingress: ""`
-    namespace label;
-  - pods in the namespace set in the operator's `INGRESS_CONTROLLER_NAMESPACE`
+- Pods in the AIPlatform namespace, such as SAIA and SLIM.
+- The KubeRay operator, which checks the Serve proxy of the Ray head pod.
+- Ingress peers added when `spec.ingress.enabled` is `true`.
+  - The OpenShift router, by the `policy-group.network.openshift.io/ingress: ""`
+    namespace label.
+  - Pods in the namespace set in the operator's `INGRESS_CONTROLLER_NAMESPACE`
     environment variable.
 
 For an Ingress controller other than the OpenShift router, set
@@ -379,15 +364,14 @@ ingressControllerNamespace: ingress-nginx
 
 If `spec.ingress` is enabled and this variable is not set, the operator emits an
 `IngressControllerNamespaceNotSet` Warning event when it creates or updates the
-policy. On a platform other than OpenShift, requests through the Ingress then
-fail, typically with 504 Gateway Timeout.
+policy. Requests typically return a 504 Gateway Timeout when the policy blocks
+traffic from the controller's namespace.
 
 The Ingress can't reach the Ray dashboard or Weaviate. The operator's
 NetworkPolicies admit the KubeRay operator and Ray pods in the AIPlatform
 namespace to the Ray dashboard (port 8265), and only pods labelled
 `ai.splunk.com/vector-db-client: "true"` (the SAIA pods) to Weaviate.
-Thus the `/dashboard` and `/weaviate` paths do not
-reach their backends. Use `kubectl port-forward` to reach them.
+Use `kubectl port-forward` for diagnostic access to these backends.
 
 ## Events
 
@@ -398,7 +382,7 @@ The operator emits the following events for Ingress management:
 | `IngressCreating` | Normal | Starting to create Ingress resource |
 | `IngressCreated` | Normal | Ingress resource created successfully |
 | `IngressCreationFailed` | Warning | Failed to create/update Ingress |
-| `IngressControllerNamespaceNotSet` | Warning | `spec.ingress` is enabled, but `INGRESS_CONTROLLER_NAMESPACE` is not set, so only the OpenShift router can reach Ray Serve |
+| `IngressControllerNamespaceNotSet` | Warning | With ingress enabled and `INGRESS_CONTROLLER_NAMESPACE` unset, the Ray Serve policy adds only the OpenShift router as an Ingress peer. |
 
 ## Troubleshooting
 
@@ -451,13 +435,12 @@ kubectl get events -n ai-platform --field-selector involvedObject.name=<platform
 3. **Configure rate limiting** - Protect your infrastructure from overload
 4. **Use request size limits** - Prevent memory exhaustion from large payloads
 5. **Monitor Ingress metrics** - Watch request rates, latencies, and errors
-6. **Use separate hostnames** - Don't expose dashboard publicly if not needed
+6. **Use separate hostnames** - Give distinct inference entry points clear names
 
 ## Security Considerations
 
-- **Don't expose the Ray Dashboard publicly** unless necessary - it contains sensitive cluster information
+- **Dashboard diagnostics** - Use `kubectl port-forward` to access the Ray Dashboard
 - **Use authentication** - Add auth annotations for your Ingress controller
-- **Restrict Weaviate access** - Consider internal-only access for the vector database
 - **Enable SSL/TLS** - Always encrypt traffic in production
 - **Network policies** - The operator limits which pods can reach Ray and Weaviate; see [Network access from the Ingress controller](#network-access-from-the-ingress-controller)
 

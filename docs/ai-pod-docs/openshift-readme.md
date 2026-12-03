@@ -25,6 +25,7 @@ For the condensed installation checklist, see
   - [Installer command reference](#installer-command-reference)
   - [Standard deployment (internet-connected)](#standard-deployment-internet-connected)
   - [Air-gapped deployment](#air-gapped-deployment)
+  - [Upgrade on the minimum two-GPU deployment](#upgrade-on-the-minimum-two-gpu-deployment)
   - [Model staging](#model-staging)
   - [Verify and access the deployment](#verify-and-access-the-deployment)
 - **Configure and operate**
@@ -760,6 +761,53 @@ to `false` for Amazon ECR, Docker Hub, Harbor, or another HTTPS registry with a
 certificate trusted by the installer host and OpenShift nodes. Setting it to
 `true` for an HTTPS registry skips destination certificate verification.
 
+## Upgrade on the minimum two-GPU deployment
+
+KubeRay normally starts the replacement model-serving cluster while the active
+cluster still serves inference. Upgrades that replace the cluster need enough
+spare GPUs to schedule the replacement worker. On a minimum deployment, the
+active worker can occupy both GPUs on the only eligible node.
+
+Schedule a maintenance window for a two-GPU deployment with no spare capacity.
+From `tools/ai-tier-cluster-setup`, use the existing deployment configuration
+and object store with the target release's operator image.
+Set the opt-in for this installer invocation.
+
+```bash
+ALLOW_RAY_UPGRADE_DOWNTIME=true CONFIG_FILE="$CONFIG_FILE" ./openshift_with_stack.sh install
+```
+
+The installer waits until KubeRay creates a separate replacement RayCluster
+for the deployment and OpenShift reports that a replacement worker cannot
+schedule because of insufficient NVIDIA GPUs. It then logs and suspends the
+active RayCluster to free those GPUs. Inference pauses while the replacement
+worker starts. The AIPlatform, RayService, configured Routes, and object store
+stay in place during the handoff. A fresh installation has no active
+RayCluster to suspend.
+
+The installer waits for KubeRay to promote the replacement and clear pending
+status, and checks that the active Ray head has the release's telemetry
+settings. This includes deployments using the default SAIA workload.
+
+If the handoff stalls, the old RayCluster stays suspended. Check the named
+RayClusters and replacement worker events in the AIPlatform namespace. Resolve
+the reported condition and rerun the same install command to check the
+handoff again.
+
+```bash
+oc get rayservice,raycluster,pods -n "$AI_NAMESPACE"
+oc describe pod "<replacement-worker-pod>" -n "$AI_NAMESPACE"
+```
+
+To resume the previous cluster during recovery, confirm the RayService still
+reports it as active and that the replacement workers have left enough GPUs
+available. Clear the suspension on that active RayCluster.
+
+```bash
+oc patch raycluster "<previous-active-cluster>" -n "$AI_NAMESPACE" \
+  --type=merge -p '{"spec":{"suspend":false}}'
+```
+
 ## Model staging
 
 The RTX Pro 6000 Blackwell profile uses
@@ -1222,8 +1270,10 @@ a Route `spec.tls` configuration.
 Set `openshift.routes.<feature>.enabled: false` to remove the installer-managed
 Route and keep the feature Service available. Removing the feature from
 `aiPlatform.features` also removes its installer-managed Route on the next run.
-When omitted, the Route switch defaults to `true` for an enabled feature. An
-invalid switch value stops the install before it makes cluster changes.
+When omitted, the Route switch defaults to `true` for a feature explicitly
+listed in `aiPlatform.features`. An empty or omitted feature list keeps the
+default SAIA workload internal. An invalid switch value stops the install
+before it makes cluster changes.
 
 The installer recognizes the `app.kubernetes.io/managed-by: splunk-ai-installer`
 label and unmodified legacy Routes that match the installer's saved apply
@@ -1231,6 +1281,10 @@ configuration. It preserves customer-managed Routes and Routes whose ownership
 it cannot confirm on both enabled and disabled runs. The install summary reports
 any retained Route and its hostname. Manage exposure on retained Routes using
 their existing configuration.
+
+In a pre-existing namespace, `clean-all` uses the same Route ownership check.
+When the installer created the namespace, `clean-all` removes the namespace
+and its contents.
 
 For the on-prem customer-managed FIPS gateway requirements and the distinction
 between gateway TLS and the HTTP Route backends, see the
@@ -1262,7 +1316,7 @@ reach Ray and Weaviate.
   the Ray pods and SAIA to the object store; the OpenTelemetry sidecar to the
   bundled Splunk HEC port 8088, when it is on.
 - **To turn something off:** remove `saia` or `slim` from `aiPlatform.features`
-  (an empty list still deploys `saia`); set `openshift.routes.<feature>.enabled: false`
+  (an empty list deploys SAIA for internal access); set `openshift.routes.<feature>.enabled: false`
   to delete only the Route; or set `spec.sidecars.otel: false` on the AIPlatform
   to remove 8888. The other ports have no installer setting.
 - **Cannot be turned off:** the Ray internals and vLLM engine ports (Ray needs

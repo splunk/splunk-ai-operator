@@ -28,9 +28,9 @@ import (
 // Ray Serve (8000) has no authentication either, so only its callers can reach
 // it (CCF-18273, CCF-18209). The read-only metrics ports stay open.
 const (
-	// KubeRay must reach the Ray dashboard to manage the RayService. The
-	// cluster-setup installers put KubeRay in ray-system. The Helm chart
-	// installs it in the release namespace and sets kubeRayNamespaceEnv.
+	// KubeRay reaches the Ray dashboard to manage the RayService and Ray Serve
+	// to check the proxy. The cluster-setup installers put KubeRay in ray-system.
+	// The Helm chart installs it in the release namespace and sets kubeRayNamespaceEnv.
 	defaultKubeRayNamespace = "ray-system"
 	kubeRayNamespaceEnv     = "KUBERAY_OPERATOR_NAMESPACE"
 	// kubeRayOperatorPodName is the app.kubernetes.io/name label of the
@@ -98,9 +98,9 @@ func ingressEnabled(p *aiApi.AIPlatform) bool {
 	return p.Spec.Ingress != nil && p.Spec.Ingress.Enabled
 }
 
-// rayServePeers returns the callers of Ray Serve: pods in the AIPlatform
-// namespace (SAIA, SLIM), the KubeRay operator (it checks :8000/-/healthz), and
-// with spec.ingress, the Ingress controller.
+// rayServePeers admits pods in the AIPlatform namespace and the KubeRay
+// operator, which checks :8000/-/healthz. When ingress is enabled, the policy
+// also admits the OpenShift router and any configured Ingress controller namespace.
 func rayServePeers(p *aiApi.AIPlatform) []networkingv1.NetworkPolicyPeer {
 	peers := []networkingv1.NetworkPolicyPeer{
 		{PodSelector: &metav1.LabelSelector{}},
@@ -140,8 +140,7 @@ func buildRayNetworkPolicySpec(p *aiApi.AIPlatform) networkingv1.NetworkPolicySp
 			},
 			{
 				// The KubeRay operator reads and updates Serve applications
-				// through the dashboard API (GET /api/serve/applications/
-				// every few seconds). No other pod may use port 8265.
+				// through the dashboard API. The Ray-to-Ray rule also admits this port.
 				From:  []networkingv1.NetworkPolicyPeer{kubeRayOperatorPeer()},
 				Ports: []networkingv1.NetworkPolicyPort{tcpPort(rayDashboardPort)},
 			},
@@ -214,7 +213,7 @@ func (r *AIPlatformReconciler) ReconcileNetworkPolicies(ctx context.Context, p *
 		if name == rayNetworkPolicyName(p) && op != controllerutil.OperationResultNone &&
 			ingressEnabled(p) && os.Getenv(ingressControllerNamespaceEnv) == "" {
 			r.Recorder.Eventf(p, corev1.EventTypeWarning, "IngressControllerNamespaceNotSet",
-				"spec.ingress is enabled but %s is not set, so only the OpenShift router can reach Ray Serve (port %d)",
+				"spec.ingress is enabled but %s is not set. Only the OpenShift router is added as an Ingress peer for Ray Serve (port %d)",
 				ingressControllerNamespaceEnv, rayServePort)
 		}
 	}

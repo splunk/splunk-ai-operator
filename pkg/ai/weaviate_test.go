@@ -169,8 +169,6 @@ func TestReconcileWeaviateDatabase(t *testing.T) {
 			envMap[e.Name] = e.Value
 		}
 		assert.Equal(t, "50051", envMap["GRPC_PORT"])
-		// PSB SEC-OFF-DEFT-5 (CCF-18273): no profiler listener on 6060 and no
-		// vendor telemetry by default.
 		assert.Equal(t, "true", envMap["GO_PROFILING_DISABLE"])
 		assert.Equal(t, "true", envMap["DISABLE_TELEMETRY"])
 

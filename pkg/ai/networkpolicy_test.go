@@ -2,7 +2,6 @@ package ai_platform
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	aiApi "github.com/splunk/splunk-ai-operator/api/v1"
@@ -71,7 +70,7 @@ func TestReconcileNetworkPolicies_RayPolicy(t *testing.T) {
 	assert.Equal(t, np.Spec.PodSelector.MatchLabels, intra.From[0].PodSelector.MatchLabels)
 	assert.Nil(t, intra.From[0].NamespaceSelector, "intra-cluster rule must stay in the namespace")
 
-	// Rule 2: only the KubeRay operator may use the dashboard API.
+	// Rule 2: the KubeRay operator can also use the dashboard API.
 	dash := np.Spec.Ingress[1]
 	assert.Equal(t, []int32{8265}, portNumbers(dash.Ports))
 	require.Len(t, dash.From, 1)
@@ -84,19 +83,17 @@ func TestReconcileNetworkPolicies_RayPolicy(t *testing.T) {
 	assert.Empty(t, open.From)
 	assert.ElementsMatch(t, []int32{8080, 44217, 44227}, portNumbers(open.Ports))
 	for _, port := range open.Ports {
-		assert.NotContains(t, []int32{8000, 8265, 10001, 6379, 52365}, port.Port.IntVal,
-			"port %d must not be open to every peer", port.Port.IntVal)
+		assert.NotContains(t, []int32{8265, 10001, 6379, 52365}, port.Port.IntVal,
+			"trusted-access port %d must not be open to every peer", port.Port.IntVal)
 	}
 
-	// Rule 4: Ray Serve admits only pods in the AIPlatform namespace and the
-	// KubeRay operator, which health-checks the head pod's Serve proxy.
+	// Rule 4: Ray Serve stays within the namespace and also admits KubeRay.
 	serve := np.Spec.Ingress[3]
 	assert.Equal(t, []int32{8000}, portNumbers(serve.Ports))
-	require.Len(t, serve.From, 2, "no Ingress controller peer while spec.ingress is off")
-	require.NotNil(t, serve.From[0].PodSelector)
-	assert.Empty(t, serve.From[0].PodSelector.MatchLabels, "every pod ...")
-	assert.Nil(t, serve.From[0].NamespaceSelector, "... in the AIPlatform namespace only")
-	assert.Equal(t, dash.From[0], serve.From[1], "the same KubeRay operator peer as the dashboard rule")
+	assert.ElementsMatch(t, []networkingv1.NetworkPolicyPeer{
+		{PodSelector: &metav1.LabelSelector{}},
+		dash.From[0],
+	}, serve.From)
 
 	// Owned by the AIPlatform so it is removed with it.
 	require.Len(t, np.OwnerReferences, 1)
@@ -118,92 +115,46 @@ func TestReconcileNetworkPolicies_KubeRayNamespaceFromEnv(t *testing.T) {
 	assert.Equal(t, []int32{8265}, portNumbers(dash.Ports))
 	assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "splunk-ai-operator-system"},
 		dash.From[0].NamespaceSelector.MatchLabels)
-	serve := np.Spec.Ingress[3]
-	assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "splunk-ai-operator-system"},
-		serve.From[1].NamespaceSelector.MatchLabels)
+	assert.Contains(t, np.Spec.Ingress[3].From, dash.From[0])
 }
 
-func receivedEvents(r *AIPlatformReconciler) []string {
+func TestReconcileNetworkPolicies_RayServeWithIngress(t *testing.T) {
+	t.Setenv(ingressControllerNamespaceEnv, "")
+	p := newNetworkPolicyTestPlatform()
+	r := newNetworkPolicyTestReconciler(t, p)
+	reconcilePeers := func() []networkingv1.NetworkPolicyPeer {
+		require.NoError(t, r.ReconcileNetworkPolicies(context.Background(), p))
+		rules := getNetworkPolicy(t, r, "test-platform-ray-trusted-access").Spec.Ingress
+		require.Len(t, rules, 4)
+		return rules[3].From
+	}
+
+	basePeers := reconcilePeers()
+	router := networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{
+		MatchLabels: map[string]string{"policy-group.network.openshift.io/ingress": ""},
+	}}
+	p.Spec.Ingress = &aiApi.IngressSpec{Enabled: true}
+	assert.ElementsMatch(t, append(basePeers, router), reconcilePeers())
+
 	rec := r.Recorder.(*record.FakeRecorder)
 	var events []string
-	for {
-		select {
-		case e := <-rec.Events:
-			events = append(events, e)
-		default:
-			return events
-		}
+	for len(rec.Events) > 0 {
+		events = append(events, <-rec.Events)
 	}
-}
+	assert.Contains(t, events, "Warning IngressControllerNamespaceNotSet spec.ingress is enabled but "+
+		"INGRESS_CONTROLLER_NAMESPACE is not set. Only the OpenShift router is added as an Ingress peer for Ray Serve (port 8000)")
 
-// With spec.ingress enabled, Ray Serve also admits the Ingress controller,
-// but never every pod (PSB SEC-OFF-DEFT-5, CCF-18273; CCF-18209).
-func TestReconcileNetworkPolicies_RayServeWithIngress(t *testing.T) {
-	openShiftRouter := networkingv1.NetworkPolicyPeer{
-		NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{
-			"policy-group.network.openshift.io/ingress": "",
-		}},
+	t.Setenv(ingressControllerNamespaceEnv, "ingress-nginx")
+	controller := networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{
+		MatchLabels: map[string]string{"kubernetes.io/metadata.name": "ingress-nginx"},
+	}}
+	assert.ElementsMatch(t, append(basePeers, router, controller), reconcilePeers())
+	for len(rec.Events) > 0 {
+		assert.NotContains(t, <-rec.Events, "IngressControllerNamespaceNotSet")
 	}
 
-	t.Run("OpenShift router only when no controller namespace is set", func(t *testing.T) {
-		t.Setenv(ingressControllerNamespaceEnv, "")
-		p := newNetworkPolicyTestPlatform()
-		p.Spec.Ingress = &aiApi.IngressSpec{Enabled: true}
-		r := newNetworkPolicyTestReconciler(t, p)
-
-		require.NoError(t, r.ReconcileNetworkPolicies(context.Background(), p))
-
-		serve := getNetworkPolicy(t, r, "test-platform-ray-trusted-access").Spec.Ingress[3]
-		require.Len(t, serve.From, 3)
-		assert.Equal(t, openShiftRouter, serve.From[2])
-		for _, peer := range serve.From {
-			assert.False(t, peer.PodSelector == nil && peer.NamespaceSelector != nil &&
-				len(peer.NamespaceSelector.MatchLabels) == 0, "Ray Serve must not admit every namespace")
-		}
-		// The policies are reconciled in map order, so the warning can come
-		// before or after the Created events.
-		warned := false
-		for _, e := range receivedEvents(r) {
-			if strings.Contains(e, "Warning IngressControllerNamespaceNotSet") {
-				warned = true
-			}
-		}
-		assert.True(t, warned, "expected an IngressControllerNamespaceNotSet Warning event")
-	})
-
-	t.Run("also the namespace in INGRESS_CONTROLLER_NAMESPACE", func(t *testing.T) {
-		t.Setenv(ingressControllerNamespaceEnv, "ingress-nginx")
-		p := newNetworkPolicyTestPlatform()
-		p.Spec.Ingress = &aiApi.IngressSpec{Enabled: true}
-		r := newNetworkPolicyTestReconciler(t, p)
-
-		require.NoError(t, r.ReconcileNetworkPolicies(context.Background(), p))
-
-		serve := getNetworkPolicy(t, r, "test-platform-ray-trusted-access").Spec.Ingress[3]
-		require.Len(t, serve.From, 4)
-		assert.Equal(t, openShiftRouter, serve.From[2])
-		assert.Equal(t, map[string]string{"kubernetes.io/metadata.name": "ingress-nginx"},
-			serve.From[3].NamespaceSelector.MatchLabels)
-		assert.Nil(t, serve.From[3].PodSelector)
-		for _, e := range receivedEvents(r) {
-			assert.NotContains(t, e, "IngressControllerNamespaceNotSet")
-		}
-	})
-
-	t.Run("turning the Ingress off removes the controller peers", func(t *testing.T) {
-		t.Setenv(ingressControllerNamespaceEnv, "ingress-nginx")
-		p := newNetworkPolicyTestPlatform()
-		p.Spec.Ingress = &aiApi.IngressSpec{Enabled: true}
-		r := newNetworkPolicyTestReconciler(t, p)
-		ctx := context.Background()
-		require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
-
-		p.Spec.Ingress.Enabled = false
-		require.NoError(t, r.ReconcileNetworkPolicies(ctx, p))
-
-		serve := getNetworkPolicy(t, r, "test-platform-ray-trusted-access").Spec.Ingress[3]
-		assert.Len(t, serve.From, 2)
-	})
+	p.Spec.Ingress.Enabled = false
+	assert.ElementsMatch(t, basePeers, reconcilePeers())
 }
 
 func TestReconcileNetworkPolicies_WeaviatePolicy(t *testing.T) {

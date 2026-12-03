@@ -65,7 +65,7 @@ spec:
             value: splunk-ai-operator
           {{- if (index .Values "kuberay-operator").enabled }}
           # The bundled KubeRay runs in the release namespace. The Ray
-          # NetworkPolicy admits it to the Ray dashboard (port 8265).
+          # NetworkPolicy admits it to the dashboard (8265) and Ray Serve (8000).
           - name: KUBERAY_OPERATOR_NAMESPACE
             value: {{ .Release.Namespace }}
           {{- end }}

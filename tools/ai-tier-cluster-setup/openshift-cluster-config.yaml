@@ -29,7 +29,8 @@ openshift:
   nodes:
     - cc-40-f3-9f-e2-3c
 
-  # External HTTP Routes. If host is omitted, the installer uses
+  # External HTTP Routes require the corresponding entry in aiPlatform.features.
+  # If host is omitted, the installer uses
   # <feature>.<default-ingress-domain>. HTTPS Route TLS and workload mTLS are
   # not configured or qualified by this installation workflow. Setting
   # enabled: false, or removing the feature from aiPlatform.features, removes

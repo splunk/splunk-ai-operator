@@ -193,8 +193,8 @@ Edit the copy and confirm these settings:
 | `kubernetes.namespace` | Dedicated AI POD workload namespace; default `ai-platform` |
 | `openshift.nodeLabelStrategy` | `manual` for listed nodes or `auto` for all workers |
 | `openshift.nodes` | Exact AI-tier worker names when strategy is `manual` |
-| `openshift.routes.saia.enabled` | Create the HTTP SAIA Route |
-| `openshift.routes.slim.enabled` | Create the HTTP SLIM Route |
+| `openshift.routes.saia.enabled` | Set `false` to remove an installer-managed SAIA Route on reinstall |
+| `openshift.routes.slim.enabled` | Set `false` to remove an installer-managed SLIM Route on reinstall |
 | `images.*` | Tagged application and supporting images available to the cluster; use the [release-default image table](openshift-readme.md#image-pull-secrets-and-registry-access) |
 | `images.registryInsecure` | Defaults to `true` for a plain-HTTP registry; set `false` for Amazon ECR, Docker Hub, Harbor, or another trusted HTTPS registry |
 | `storage.storageClass` | Existing class, or `local-path` managed by the installer |
@@ -206,6 +206,10 @@ Edit the copy and confirm these settings:
 
 See the [full configuration reference](openshift-readme.md#configuration-reference)
 for field behavior and supported values.
+
+The installer creates an HTTP Route for an explicitly listed SAIA or SLIM
+feature when its Route switch is enabled. Omitting `aiPlatform.features` or
+setting it to `[]` deploys SAIA internally.
 
 The only supported accelerator profile for this OpenShift workflow is:
 
@@ -296,6 +300,19 @@ installation. Application images configured under `images.*` and model
 artifacts remain separate customer-provided content. Do not run a separate
 manual bundle workflow.
 
+### Upgrade on the minimum two-GPU deployment
+
+If the active Ray worker uses both GPUs, schedule a maintenance window for the
+temporary inference interruption. Use the existing configuration and MinIO
+bucket.
+
+```bash
+ALLOW_RAY_UPGRADE_DOWNTIME=true CONFIG_FILE="$CONFIG_FILE" ./openshift_with_stack.sh install
+```
+
+For the GPU checks and recovery steps, see the
+[full upgrade procedure](openshift-readme.md#upgrade-on-the-minimum-two-gpu-deployment).
+
 ---
 
 ## Step 5: Verify and access the platform
@@ -313,8 +330,8 @@ oc get pods -n "$AI_NAMESPACE" -o wide
 
 Print the default external endpoints:
 
-The commands below require both `openshift.routes.saia.enabled: true` and
-`openshift.routes.slim.enabled: true` in the configuration.
+The commands below require both `saia` and `slim` in `aiPlatform.features` and
+both Route switches enabled.
 
 ```bash
 SAIA_HOST="$(oc get route saia -n "$AI_NAMESPACE" -o jsonpath='{.spec.host}')"
@@ -442,9 +459,9 @@ in Step 3:
 > Use a dedicated namespace for AI POD. If the installer created the namespace,
 > `clean-all` deletes the namespace and everything later added to it. If the
 > namespace existed before installation, `clean-all` preserves the namespace
-> but removes the configured AIPlatform, Splunk Standalone, SAIA and SLIM
-> Routes, and installer-created configuration. The OpenShift cluster and its
-> nodes are not removed.
+> but removes the configured AIPlatform, Splunk Standalone, verified
+> installer-managed SAIA and SLIM Routes, and installer-created configuration.
+> The OpenShift cluster and its nodes are not removed.
 
 Start with:
 
