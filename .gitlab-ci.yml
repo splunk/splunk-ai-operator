@@ -1,60 +1,11 @@
 workflow:
   rules:
-    - if: '$IMAGE_RELEASE_IN_GITLAB == "true" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/'
-
-stages:
-  - publish
-  - sign
-
-publish-release-image:
-  stage: publish
-  image: $BUILD_IMAGE
-  resource_group: splunk-ai-operator-release
-  script:
-    - |
-      set -eu
-      dockerhub=docker.io/splunk/splunk-ai-operator
-      ghcr=ghcr.io/splunk/splunk-ai-operator
-      set -- --tag "$dockerhub:$CI_COMMIT_TAG" --tag "$ghcr:$CI_COMMIT_TAG"
-      case "$CI_COMMIT_TAG" in
-        *-*) ;;
-        *)
-          minor=${CI_COMMIT_TAG%.*}
-          set -- "$@" --tag "$dockerhub:$minor" --tag "$ghcr:$minor"
-          ;;
-      esac
-
-      printf '%s\n' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
-      printf '%s\n' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USER" --password-stdin
-      docker buildx create --name "operator-$CI_JOB_ID" --driver docker-container
-      docker buildx build --builder "operator-$CI_JOB_ID" \
-        --platform linux/amd64 --provenance=mode=min --push \
-        --label "org.opencontainers.image.source=https://github.com/splunk/splunk-ai-operator" \
-        --label "org.opencontainers.image.revision=$CI_COMMIT_SHA" \
-        --label "org.opencontainers.image.version=$CI_COMMIT_TAG" \
-        --metadata-file release-image.json "$@" .
-      digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' release-image.json)
-      for ref in "$dockerhub:$CI_COMMIT_TAG" "$ghcr:$CI_COMMIT_TAG"; do
-        current=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')
-        if [ "$current" != "$digest" ]; then
-          echo "$ref resolves to $current, expected $digest" >&2
-          exit 1
-        fi
-      done
-      printf '%s\n' "$digest" > release-digest.txt
-  after_script:
-    - docker buildx rm "operator-$CI_JOB_ID" || true
-  artifacts:
-    paths:
-      - release-digest.txt
-    expire_in: 14 days
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/'
 
 sign-dockerhub:
-  stage: sign
   image: $BUILD_IMAGE
-  resource_group: splunk-ai-operator-release
-  needs:
-    - publish-release-image
+  timeout: 30 minutes
+  resource_group: splunk-ai-operator-sign-$CI_COMMIT_TAG
   id_tokens:
     CI_JOB_JWT:
       aud:
@@ -63,18 +14,37 @@ sign-dockerhub:
   script:
     - |
       set -eu
-      release_ref="docker.io/splunk/splunk-ai-operator:$CI_COMMIT_TAG"
-      digest=$(cat release-digest.txt)
-      printf '%s\n' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
+      image="docker.io/splunk/splunk-ai-operator:$CI_COMMIT_TAG"
+      asset="https://github.com/splunk/splunk-ai-operator/releases/download/$CI_COMMIT_TAG/dockerhub-image.json"
+      echo "Waiting for the published release digest for $image"
+      attempt=1
+      until curl --fail --silent --location --connect-timeout 10 --max-time 20 "$asset" -o dockerhub-image.json; do
+        if [ "$attempt" -ge 45 ]; then
+          echo "Timed out waiting for $asset" >&2
+          exit 1
+        fi
+        attempt=$((attempt + 1))
+        sleep 20
+      done
+      if ! digest=$(jq -er --arg image "$image" --arg revision "$CI_COMMIT_SHA" '
+        select(.image == $image and .revision == $revision)
+        | .digest | select(type == "string" and test("^sha256:[0-9a-f]{64}$"))
+      ' dockerhub-image.json); then
+        echo "The release asset does not identify $image at $CI_COMMIT_SHA" >&2
+        exit 1
+      fi
 
+      printf '%s\n' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
       check_release_digest() {
-        current=$(docker buildx imagetools inspect "$release_ref" --format '{{.Manifest.Digest}}')
+        current=$(docker buildx imagetools inspect "$image" | awk '/^Digest:/ { print $2; exit }')
         if [ "$current" != "$digest" ]; then
-          echo "$release_ref resolves to $current, expected $digest" >&2
+          echo "$image resolves to $current, expected release digest $digest" >&2
           exit 1
         fi
       }
       check_release_digest
-      artifact-ci sign docker "$release_ref" -r docker.io --upload-to-tlog
-      artifact-ci verify docker "$release_ref"
+      published_image="${image%:*}@$digest"
+      artifact-ci verify docker "$published_image" > /dev/null 2>&1 ||
+        artifact-ci sign docker "$published_image" --upload-to-tlog
+      artifact-ci verify docker "$published_image"
       check_release_digest
