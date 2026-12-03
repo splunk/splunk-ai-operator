@@ -59,9 +59,11 @@ eval "$(extract_function render_splunk_defaults_manifest)"
 eval "$(extract_function render_ai_platform_manifest)"
 eval "$(extract_function normalize_openshift_clusterip_feature_services)"
 eval "$(extract_function patch_openshift_slim_public_service_workaround)"
-eval "$(extract_function openshift_route_enabled)"
+eval "$(extract_function load_openshift_route_config)"
 eval "$(extract_function openshift_route_host)"
-eval "$(extract_function create_openshift_feature_route)"
+eval "$(extract_function openshift_route_owned)"
+eval "$(extract_function reconcile_openshift_feature_route)"
+eval "$(extract_function suspend_gpu_blocked_active_ray_cluster)"
 eval "$(extract_function platform_readiness_snapshot)"
 eval "$(extract_function model_artifacts_config_name)"
 eval "$(extract_function resolve_model_staging)"
@@ -119,7 +121,10 @@ echo "OpenShift command parity"
 _run_validate_config() (
   local strategy="$1" node_count="$2" airgap="$3" registry="$4"
   local root_user="${5-access-key}" root_password="${6-secret-key}"
+  local route_config="${7:-}"
+  [[ -n "${route_config}" ]] || route_config='{"routes":null,"features":null}'
   need() { :; }
+  err() { exit 1; }
   load_config() {
     AI_NS="ai-platform"
     OBJ_STORE_TYPE="minio"
@@ -138,6 +143,7 @@ _run_validate_config() (
   resolve_accelerator_type() { :; }
   yq() {
     case "${2:-}" in
+      -o=json) printf '%s\n' "${route_config}" ;;
       *'.openshift.nodes'*) echo "${node_count}" ;;
       *) echo "" ;;
     esac
@@ -150,6 +156,9 @@ NEAR_MATCH_OBJECT_STORE_SECRETS=(unique-MinioAdmin-suffix unique-SeaweedFS-suffi
 
 assert_rc "validate accepts a complete manual-node configuration" 0 \
   _run_validate_config manual 1 false registry.example.com
+assert_rc "validate rejects an invalid Route switch" 1 \
+  _run_validate_config manual 1 false registry.example.com access-key secret-key \
+  '{"routes":{"slim":{"enabled":"ture"}},"features":null}'
 assert_rc "validate rejects manual selection without nodes" 1 \
   _run_validate_config manual 0 false registry.example.com
 assert_rc "validate rejects an unsupported node-label strategy" 1 \
@@ -422,35 +431,135 @@ assert_eq "writes ClusterIP into the AIService exposure override" "1" \
 assert_eq "recreates a legacy SLIM NodePort Service" "1" \
   "$(grep -c 'delete svc test-platform-slim-slim-service' <<<"${clusterip_output}" || true)"
 
-_render_feature_route() (
-  local feature="$1"
+_reconcile_feature_route() (
+  local fixture="$1" enabled="$2" after_delete="${3:-}"
+  local trace
+  trace=$(mktemp)
+  trap 'rm -f "$trace"' EXIT
   AI_NS="ai-platform"
+  AI_PLATFORM_NAME="test-platform"
   INGRESS_DOMAIN="apps.example.com"
-  CONFIG_FILE="test-config.yaml"
-  yq() { echo ""; }
+  yq() { printf 'null\n'; }
   oc() {
-    if [[ "${1:-}" == "apply" ]]; then
-      cat
-    elif [[ "${1:-}" == "get" && "${2:-}" == "route" ]]; then
-      return 0
-    else
-      return 1
-    fi
+    case "$1" in
+      get)
+        [[ "${fixture}" != "ERR" ]] || return 1
+        if [[ -s "${trace}" ]]; then
+          printf '%s' "${after_delete}"
+        else
+          printf '%s' "${fixture}"
+        fi
+        ;;
+      create)
+        local payload
+        payload=$(cat)
+        printf 'create %s\n' "${payload}" >&2
+        printf '%s' "${payload}"
+        ;;
+      patch)
+        printf 'patch %s\n' "$8" >&2
+        jq -c --argjson changes "$8" '. * $changes' <<< "${fixture}"
+        ;;
+      delete)
+        local options
+        options=$(cat)
+        printf 'delete %s %s\n' "$3" "${options}" >&2
+        printf 'deleted\n' > "${trace}"
+        ;;
+      *) return 1 ;;
+    esac
   }
-  create_openshift_feature_route \
-    "${feature}" "${feature}" "test-platform-${feature}-${feature}-service"
+  if reconcile_openshift_feature_route slim "${enabled}"; then
+    printf 'state=%s; url=%s\n' "${OPENSHIFT_ROUTE_STATE}" "${OPENSHIFT_ROUTE_URL}"
+  else
+    printf 'rc=1%s\n' "${OPENSHIFT_ROUTE_STATE:+; state=${OPENSHIFT_ROUTE_STATE}}"
+  fi
 )
 
 echo "OpenShift feature Routes"
-slim_route=$(_render_feature_route slim)
-assert_eq "creates a SLIM Route" "1" \
-  "$(grep -c '^  name: slim$' <<<"${slim_route}" || true)"
-assert_eq "derives a stable SLIM ingress host" "1" \
-  "$(grep -c '^  host: slim.apps.example.com$' <<<"${slim_route}" || true)"
-assert_eq "targets the generated SLIM Service" "1" \
-  "$(grep -c '^    name: test-platform-slim-slim-service$' <<<"${slim_route}" || true)"
-assert_eq "routes SLIM to its HTTP service port" "1" \
-  "$(grep -c '^    targetPort: 8080$' <<<"${slim_route}" || true)"
+route_host="slim.apps.example.com"
+route_service="test-platform-slim-slim-service"
+created=$(_reconcile_feature_route '' true 2>&1)
+route_manifest=$(sed -n 's/^create //p' <<< "${created}")
+assert_eq "creates the owning label and the expected SLIM backend" "slim ai-platform splunk-ai-installer ${route_host} ${route_service} 8080" \
+  "$(jq -r '[.metadata.name, .metadata.namespace, .metadata.labels["app.kubernetes.io/managed-by"], .spec.host, .spec.to.name, .spec.port.targetPort] | join(" ")' <<< "${route_manifest}")"
+assert_eq "reports an enabled Route and its URL" "state=enabled, http://${route_host}; url=http://${route_host}" \
+  "$(sed -n '/^state=/p' <<< "${created}")"
+
+managed_route=$(jq -c '.metadata += {uid: "route-uid", resourceVersion: "42"}' <<< "${route_manifest}")
+legacy_route=$(jq -c '
+  del(.metadata.uid, .metadata.resourceVersion, .metadata.labels) as $applied
+  | del(.metadata.labels)
+  | .metadata.annotations["kubectl.kubernetes.io/last-applied-configuration"] = ($applied | tojson)
+  | .spec.to.weight = 100
+  | .spec.wildcardPolicy = "None"
+' <<< "${managed_route}")
+customer_route=$(jq -c '.metadata.labels["app.kubernetes.io/managed-by"] = "customer-controller"' <<< "${managed_route}")
+ambiguous_route=$(jq -c 'del(.metadata.labels)' <<< "${managed_route}")
+
+expected_delete='delete /apis/route.openshift.io/v1/namespaces/ai-platform/routes/slim {"apiVersion":"v1","kind":"DeleteOptions","preconditions":{"uid":"route-uid","resourceVersion":"42"}}'
+assert_eq "deletes a verified legacy Route using UID and resourceVersion preconditions" \
+  "${expected_delete}"$'\nstate=disabled, installer Route deleted; url=' \
+  "$(_reconcile_feature_route "${legacy_route}" false 2>&1)"
+
+adopted=$(_reconcile_feature_route "${legacy_route}" true 2>&1)
+patch_json=$(sed -n 's/^patch //p' <<< "${adopted}")
+assert_eq "labels a verified legacy Route with a conditional patch" "splunk-ai-installer 42" \
+  "$(jq -r '[.metadata.labels["app.kubernetes.io/managed-by"], .metadata.resourceVersion] | join(" ")' <<< "${patch_json}")"
+kept_route="state=existing Route retained at ${route_host} (installer ownership unconfirmed); url="
+for enabled in true false; do
+  assert_eq "preserves the customer Route with enabled=${enabled}" "${kept_route}" \
+    "$(_reconcile_feature_route "${customer_route}" "${enabled}" 2>&1)"
+done
+assert_eq "preserves an unlabelled Route with unverified ownership" "${kept_route}" \
+  "$(_reconcile_feature_route "${ambiguous_route}" false 2>&1)"
+
+assert_eq "a Route that cannot be read fails reconciliation" "rc=1" \
+  "$(_reconcile_feature_route ERR false 2>&1)"
+terminating_route=$(jq -c '.metadata.deletionTimestamp = "2026-12-03T00:00:00Z"' <<< "${managed_route}")
+assert_eq "fails while the original Route is terminating" \
+  "rc=1; state=Route deletion still pending at ${route_host}" \
+  "$(_reconcile_feature_route "${managed_route}" false "${terminating_route}" 2>&1 | tail -1)"
+replacement_route=$(jq -c '.metadata.uid = "replacement-uid"' <<< "${terminating_route}")
+assert_eq "rejects a replacement Route after one guarded delete" \
+  "${expected_delete}"$'\n'"rc=1; state=Route still present at ${route_host} after delete request" \
+  "$(_reconcile_feature_route "${managed_route}" false "${replacement_route}" 2>&1)"
+assert_eq "installation passes each Route its own switch" \
+  $'install_openshift_feature_route saia SAIA "${OPENSHIFT_SAIA_ROUTE_ENABLED}"\ninstall_openshift_feature_route slim SLIM "${OPENSHIFT_SLIM_ROUTE_ENABLED}"' \
+  "$(extract_function main_install | sed -n 's/^  \(install_openshift_feature_route .*\)$/\1/p')"
+
+_read_route_switches() (
+  CONFIG_FILE=/dev/stdin
+  yq() { "${REAL_YQ}" "$@"; }
+  load_openshift_route_config <<< "$1" || return 1
+  printf '%s %s\n' "${OPENSHIFT_SAIA_ROUTE_ENABLED}" "${OPENSHIFT_SLIM_ROUTE_ENABLED}"
+)
+
+if [[ -n "${REAL_YQ}" ]]; then
+  both_features=$'aiPlatform:\n  features:\n    - name: saia\n    - name: slim'
+  route_switches=$'\nopenshift:\n  routes:\n    saia:\n      enabled: false\n    slim:\n      enabled: "true"'
+  assert_eq "bare false disables one Route and quoted true enables the other" "false true" \
+    "$(_read_route_switches "${both_features}${route_switches}")"
+  assert_eq "omitted switches turn on both enabled features' Routes" "true true" \
+    "$(_read_route_switches "${both_features}")"
+  assert_eq "an empty feature list keeps SAIA internal even when its Route switch is true" "false false" \
+    "$(_read_route_switches $'aiPlatform:\n  features: []\nopenshift:\n  routes:\n    saia:\n      enabled: true')"
+  assert_eq "missing features request no external Routes" "false false" \
+    "$(_read_route_switches $'aiPlatform:\n  name: test')"
+  assert_eq "removing a feature disables its Route" "false true" \
+    "$(_read_route_switches $'aiPlatform:\n  features:\n    - name: slim')"
+  assert_rc "invalid features cannot be interpreted as removal" 1 _read_route_switches \
+    $'aiPlatform:\n  features: slim'
+  assert_eq "install and air-gap delegation validate Route config before changing the cluster" "2" \
+    "$(for f in main_install delegate_airgap_install_if_needed; do
+      extract_function "$f" | awk '/load_openshift_route_config/{v=NR} /configure_openshift_insecure_endpoints/{c=NR} END{if (v && c && v<c) print "yes"}'
+    done | wc -l | tr -d '[:space:]')"
+  assert_eq "configured Route host takes precedence over the default domain" "slim.custom.example.com" \
+    "$(printf '%s\n' 'openshift: {routes: {slim: {host: slim.custom.example.com}}}' | (
+      yq() { "${REAL_YQ}" "$@"; }
+      CONFIG_FILE=/dev/stdin INGRESS_DOMAIN=apps.example.com openshift_route_host slim
+    ))"
+fi
 
 echo "OpenShift model artifact config selection"
 assert_eq "RTX Pro 6000 uses the quantized artifact manifest" \
@@ -516,8 +625,12 @@ assert_eq "cleanup protects shared components with ownership checks" "1" \
   "$(awk '/^main_delete\(\)/,/^}/' "${SCRIPT}" | grep -c 'component_is_owned cert_manager' | tr -d '[:space:]')"
 assert_eq "cleanup targets only this stack's named platform resources" "0" \
   "$(awk '/^main_delete\(\)/,/^}/' "${SCRIPT}" | grep -Ec 'delete (aiplatform|standalone) --all' | tr -d '[:space:]')"
-assert_eq "cleanup removes both installer-managed feature Routes" "1" \
-  "$(awk '/^main_delete\(\)/,/^}/' "${SCRIPT}" | grep -c 'delete route saia slim' | tr -d '[:space:]')"
+
+cleanup_body=$(extract_function main_delete)
+assert_eq "cleanup uses the ownership-aware Route helper" "1" \
+  "$(grep -Fc 'reconcile_openshift_feature_route "${feature}" false' <<< "${cleanup_body}" || true)"
+assert_eq "cleanup has no direct Route deletion" "0" \
+  "$(grep -c 'oc delete route' <<< "${cleanup_body}" || true)"
 assert_eq "Splunk Operator restart does not delete all ReplicaSets" "0" \
   "$(awk '/^install_splunk_operator\(\)/,/^}/' "${SCRIPT}" | grep -Ec 'delete replicaset .*--all' | tr -d '[:space:]')"
 assert_eq "Splunk Standalone explicitly configures both PVC storage classes" "2" \
@@ -526,8 +639,15 @@ assert_eq "Splunk Standalone readiness detects the live HEC endpoint" "1" \
   "$(awk '/^wait_for_internal_splunk_ready\(\)/,/^}/' "${SCRIPT}" | grep -c '_detect_internal_splunk_hec_url' | tr -d '[:space:]')"
 assert_eq "Splunk management readiness accepts the expected unauthenticated 401 response" "0" \
   "$(awk '/^wait_for_internal_splunk_ready\(\)/,/^}/' "${SCRIPT}" | grep -c -- '--fail' | tr -d '[:space:]')"
-assert_eq "feature Route creation remains compatible with Bash 3.2" "0" \
-  "$(awk '/^create_openshift_feature_route\(\)/,/^}/' "${SCRIPT}" | grep -c '\^\^' | tr -d '[:space:]')"
+assert_eq "Route helpers exist and remain compatible with Bash 3.2" "ok" \
+  "$(for fn in load_openshift_route_config openshift_route_host openshift_route_owned \
+      reconcile_openshift_feature_route install_openshift_feature_route; do
+      if ! helper=$(extract_function "${fn}") || [[ -z "${helper}" ]] || grep -q '\^\^' <<< "${helper}"; then
+        printf 'unsupported or missing helper: %s\n' "${fn}"
+        exit 1
+      fi
+    done
+    printf 'ok\n')"
 assert_eq "OpenTelemetry Operator chart is pinned" "1" \
   "$(grep -c '^readonly OTEL_OPERATOR_CHART_VERSION="0.121.0"$' "${SCRIPT}" | tr -d '[:space:]')"
 assert_eq "air-gap bundle pins the same OpenTelemetry chart" "1" \
@@ -663,6 +783,7 @@ SCRIPT
   AIRGAP_STAGED="false"
   SILENT_INSTALL="false"
   uname() { echo Linux; }
+  need() { :; }
   load_config() { :; }
   require_object_store_credentials() { :; }
   configure_openshift_insecure_endpoints() { :; }
@@ -670,6 +791,7 @@ SCRIPT
   yq() {
     case "${2:-}" in
       '.cluster.airgap // "false"') echo "true" ;;
+      -o=json) echo '{"routes":null,"features":null}' ;;
       *) echo "" ;;
     esac
   }
@@ -896,8 +1018,61 @@ assert_rc "treats any existing manifest resource as pre-existing ownership" 0 \
 assert_rc "allows exclusive ownership only when no manifest resource exists" 1 \
   _manifest_inventory_result absent
 
+_exercise_gpu_upgrade_suspend() (
+  local mode="$1" reason="Insufficient nvidia.com/gpu" owner="service-uid" rc=0
+  AI_NS="ai-platform"
+  AI_PLATFORM_NAME="test-platform"
+  [[ "${mode}" != "cpu" ]] || reason="Insufficient cpu"
+  [[ "${mode}" != "foreign" ]] || owner="foreign-service-uid"
+  oc() {
+    case "$1 ${2:-}" in
+      'get rayservices.ray.io')
+        printf '%s\n' '{"metadata":{"name":"test-platform","uid":"service-uid","generation":2,"ownerReferences":[{"apiVersion":"ai.splunk.com/v1","kind":"AIPlatform","name":"test-platform","uid":"platform-uid"}]},"status":{"observedGeneration":2,"activeServiceStatus":{"rayClusterName":"active"},"pendingServiceStatus":{"rayClusterName":"pending"}}}'
+        ;;
+      'get aiplatform'|'get aiplatforms.ai.splunk.com')
+        printf '%s\n' "platform-uid"
+        ;;
+      'get rayclusters.ray.io')
+        jq -nc --arg owner "${owner}" '
+          {items: (["active", "pending"] | map({
+            metadata: {name: ., uid: (. + "-uid"), resourceVersion: "10",
+              ownerReferences: [{apiVersion: "ray.io/v1", kind: "RayService", name: "test-platform",
+                uid: $owner, controller: true}]},
+            spec: {suspend: false}
+          }))}'
+        ;;
+      'get pods')
+        jq -nc --arg reason "${reason}" '
+          def worker($cluster; $status):
+            {metadata: {name: ($cluster + "-worker"),
+               labels: {"ray.io/node-type": "worker", "ray.io/cluster": $cluster},
+               ownerReferences: [{apiVersion: "ray.io/v1", kind: "RayCluster",
+                 name: $cluster, uid: ($cluster + "-uid"), controller: true}]},
+             spec: {containers: [{resources: {requests: {"nvidia.com/gpu": "2"}}}]},
+             status: $status};
+          {items: [worker("active"; {phase: "Running", conditions: [{type: "Ready", status: "True"}]}),
+                   worker("pending"; {phase: "Pending", conditions: [
+                     {type: "PodScheduled", status: "False", reason: "Unschedulable", message: $reason}]})]}'
+        ;;
+      'patch rayclusters.ray.io')
+        [[ "$3" == "active" && "$4" == "-n" && "$5" == "${AI_NS}" ]] || return 1
+        jq -er 'select(.spec.suspend == true) | "suspend:\(.metadata.uid):\(.metadata.resourceVersion)"' <<< "${!#}" >&2
+        ;;
+      *) return 1 ;;
+    esac
+  }
+  suspend_gpu_blocked_active_ray_cluster || rc=$?
+  printf 'rc:%s\n' "${rc}"
+)
+assert_eq "GPU-blocked upgrade suspends only the verified active cluster" \
+  $'suspend:active-uid:10\nrc:0' "$(_exercise_gpu_upgrade_suspend gpu 2>&1)"
+assert_eq "CPU scheduling failure leaves the active cluster untouched" \
+  "rc:1" "$(_exercise_gpu_upgrade_suspend cpu 2>&1)"
+assert_eq "a cluster owned by a different RayService is not suspended" \
+  "rc:1" "$(_exercise_gpu_upgrade_suspend foreign 2>&1)"
+
 _exercise_platform_snapshot() (
-  local mode="$1"
+  local mode="$1" require_ray_defaults="${2:-false}"
   AI_NS="ai-platform"
   AI_PLATFORM_NAME="test-platform"
   CONFIG_FILE="test-config.yaml"
@@ -912,7 +1087,7 @@ _exercise_platform_snapshot() (
   oc() {
     case "${2:-}" in
       pods)
-        if [[ "${mode}" == "ready" ]]; then
+        if [[ "${mode}" != "pending" ]]; then
           printf '%s\n' '{"items":[{"metadata":{"name":"ready-pod"},"status":{"phase":"Running","containerStatuses":[{"ready":true}]}}]}'
         else
           printf '%s\n' '{"items":[{"metadata":{"name":"pending-pod"},"status":{"phase":"Pending","containerStatuses":[{"ready":false,"state":{"waiting":{"reason":"ImagePullBackOff"}}}]}}]}'
@@ -935,19 +1110,30 @@ _exercise_platform_snapshot() (
         ;;
       rayservice)
         [[ "${3:-}" == "test-platform" ]] || return 1
-        printf '%s\n' '{"metadata":{"name":"test-platform"},"status":{"serviceStatus":"Running","activeServiceStatus":{"rayClusterName":"test-platform-cluster"}}}'
+        jq -nc --arg mode "${mode}" '
+          {metadata: {name: "test-platform"}, status: {serviceStatus: "Running",
+            activeServiceStatus: {rayClusterName: "test-platform-cluster"}}}
+          | if $mode == "upgrading" then .status.pendingServiceStatus.rayClusterName = "replacement" else . end'
         ;;
       raycluster)
         [[ "${3:-}" == "test-platform-cluster" ]] || return 1
-        printf '%s\n' '{"metadata":{"name":"test-platform-cluster"},"status":{"state":"ready","desiredWorkerReplicas":1,"readyWorkerReplicas":1}}'
+        jq -nc --arg mode "${mode}" '
+          {metadata: {name: "test-platform-cluster"},
+           status: {state: "ready", desiredWorkerReplicas: 1, readyWorkerReplicas: 1}}
+          | if $mode == "upgraded" then .spec.headGroupSpec.template.spec.containers = [{name: "ray-head", env: [
+              {name: "RAY_USAGE_STATS_ENABLED", value: "0"}, {name: "VLLM_NO_USAGE_STATS", value: "1"},
+              {name: "DO_NOT_TRACK", value: "1"}]}] else . end'
         ;;
       *) return 1 ;;
     esac
   }
-  platform_readiness_snapshot
+  platform_readiness_snapshot "${require_ray_defaults}"
 )
 assert_rc "accepts a fully Ready platform snapshot" 0 _exercise_platform_snapshot ready
 assert_rc "rejects a Pending pod despite Ready CRs" 1 _exercise_platform_snapshot pending
+assert_rc "waits for RayService promotion before reporting Ready" 1 _exercise_platform_snapshot upgrading
+assert_rc "maintenance waits for the active cluster to use the new defaults" 1 _exercise_platform_snapshot ready true
+assert_rc "maintenance completes when the active cluster uses the new defaults" 0 _exercise_platform_snapshot upgraded true
 assert_rc "rejects stale AIPlatform status from a prior generation" 1 _exercise_platform_snapshot stale-platform
 assert_rc "rejects stale AIService status from a prior generation" 1 _exercise_platform_snapshot stale-service
 

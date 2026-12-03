@@ -773,7 +773,7 @@ required_ai_tier_disk_gib() {
   printf '%s\n' "$((scale_one_minimum_gib * scale_factor))"
 }
 
-# True when a named service is requested in aiPlatform.features[].
+# True when a service is explicitly requested in aiPlatform.features[].
 openshift_feature_enabled() {
   local requested_feature="$1" names
   names=$(yq eval '.aiPlatform.features[].name // ""' "${CONFIG_FILE}" 2>/dev/null || echo "")
@@ -3672,14 +3672,38 @@ patch_openshift_slim_public_service_workaround() {
   log "  ✓ SLIM exposed on NodePort ${slim_node_port}"
 }
 
-# True when a feature is enabled and its OpenShift Route has not been disabled.
-# Routes default to enabled to preserve the existing SAIA behavior and give SLIM
-# the same stable OpenShift-native exposure.
-openshift_route_enabled() {
-  local feature="$1" enabled
-  openshift_feature_enabled "${feature}" || return 1
-  enabled=$(yq eval ".openshift.routes.${feature}.enabled // \"true\"" "${CONFIG_FILE}" 2>/dev/null || echo "true")
-  [[ "${enabled}" == "true" ]]
+# Resolve both Route switches before cluster changes. Missing switches default
+# to enabled for explicitly configured features. The internal SAIA workload
+# fallback for an empty feature list does not request a Route.
+load_openshift_route_config() {
+  local config switches
+  config=$(yq eval -o=json -I=0 '{"routes": .openshift.routes, "features": .aiPlatform.features}' "${CONFIG_FILE}") || return 1
+  switches=$(jq -ers '
+    def optional_map($key):
+      if . == null then {}
+      elif type == "object" then .
+      else error($key + " must be a mapping")
+      end;
+    def route_enabled($routes; $feature):
+      ("openshift.routes." + $feature) as $key
+      | ($routes[$feature] | optional_map($key) | .enabled)
+      | if . == null or . == true or . == "true" then true
+        elif . == false or . == "false" then false
+        else error($key + ".enabled must be true or false")
+        end;
+    if length == 1 then .[0] else error("Expected one OpenShift configuration document") end
+    | (.routes | optional_map("openshift.routes")) as $routes
+    | (.features | if . == null then []
+       elif type == "array" and all(.[]; type == "object" and (.name | type == "string" and length > 0))
+       then map(.name)
+       else error("aiPlatform.features must be a list of named features")
+       end) as $features
+    | [("saia", "slim") as $feature
+       | route_enabled($routes; $feature) as $enabled
+       | ($enabled and ($features | index($feature) != null))]
+    | map(tostring) | join(" ")
+  ' <<< "${config}") || return 1
+  read -r OPENSHIFT_SAIA_ROUTE_ENABLED OPENSHIFT_SLIM_ROUTE_ENABLED <<< "${switches}"
 }
 
 openshift_route_host() {
@@ -3692,78 +3716,134 @@ openshift_route_host() {
   fi
 }
 
-# Create an OpenShift Route for one AI feature. The backing Services remain
-# ClusterIP by default; optional NodePort/LoadBalancer serviceTemplate settings
-# continue to work as explicit fallbacks.
-create_openshift_feature_route() {
-  local feature="$1" route_name="$2" svc_name="$3"
-  local feature_label
-  feature_label=$(printf '%s' "${feature}" | tr '[:lower:]' '[:upper:]')
+# The unlabelled installer used client-side apply with this exact manifest.
+# Require both the saved manifest and the live settings to match. Preserve
+# ambiguous or customized legacy Routes for the administrator.
+openshift_route_owned() {
+  local route_name="$1" svc_name="$2"
+  jq -r --arg name "${route_name}" --arg namespace "${AI_NS}" --arg service "${svc_name}" '
+    "kubectl.kubernetes.io/last-applied-configuration" as $applied
+    | {"haproxy.router.openshift.io/timeout": "600s",
+       "haproxy.router.openshift.io/response-buffering": "disabled"} as $annotations
+    | (.metadata.labels // {}) as $labels
+    | if (.metadata.ownerReferences // [] | length) > 0 then false
+      elif $labels["app.kubernetes.io/managed-by"] == "splunk-ai-installer" then true
+      elif $labels != {} then false
+      else
+        . as $route
+        | (try (.metadata.annotations[$applied] | fromjson) catch null) as $legacy
+        | (.spec.host // "") as $host
+        | {host: $host, to: {kind: "Service", name: $service}, port: {targetPort: 8080}} as $spec
+        | $host != ""
+          and $legacy == {apiVersion: "route.openshift.io/v1", kind: "Route",
+                          metadata: {name: $name, namespace: $namespace, annotations: $annotations},
+                          spec: $spec}
+          and ($route.metadata.annotations | del(.[$applied])) == $annotations
+          and ($route.spec | del(.to.weight, .wildcardPolicy)) == $spec
+          and ($route.spec.to.weight // 100) == 100
+          and ($route.spec.wildcardPolicy // "None") == "None"
+      end
+  '
+}
 
-  # Re-attempt ingress domain detection in case it was unavailable during load_config.
+# Reconcile one of the two fixed Route names and return its observed state and
+# installer-managed URL for the install summary.
+reconcile_openshift_feature_route() {
+  local feature="$1" enabled="$2"
+  local service="${AI_PLATFORM_NAME}-${feature}-${feature}-service"
+  local route_json owned host manifest current
+  OPENSHIFT_ROUTE_URL=""
+  OPENSHIFT_ROUTE_STATE=""
+
+  route_json=$(oc get route "${feature}" -n "${AI_NS}" --ignore-not-found -o json) || return 1
+  if [[ -n "${route_json}" ]]; then
+    owned=$(openshift_route_owned "${feature}" "${service}" <<< "${route_json}") || return 1
+    if [[ "${owned}" != "true" ]]; then
+      host=$(jq -r '.spec.host // empty' <<< "${route_json}") || return 1
+      OPENSHIFT_ROUTE_STATE="existing Route retained${host:+ at ${host}} (installer ownership unconfirmed)"
+      warn "Keeping Route ${AI_NS}/${feature}. ${OPENSHIFT_ROUTE_STATE}"
+      return 0
+    fi
+  fi
+
+  if [[ "${enabled}" == "false" ]]; then
+    if [[ -z "${route_json}" ]]; then
+      OPENSHIFT_ROUTE_STATE="disabled, no Route"
+      return 0
+    fi
+    # Prevent deleting a Route replaced or changed since the ownership check.
+    manifest=$(jq -ec '{apiVersion: "v1", kind: "DeleteOptions",
+      preconditions: {uid: .metadata.uid, resourceVersion: .metadata.resourceVersion}}
+      | select(.preconditions.uid and .preconditions.resourceVersion)' <<< "${route_json}") || return 1
+    oc delete --raw "/apis/route.openshift.io/v1/namespaces/${AI_NS}/routes/${feature}" -f - \
+      <<< "${manifest}" >/dev/null || return 1
+    current=$(oc get route "${feature}" -n "${AI_NS}" --ignore-not-found -o json) || return 1
+    if [[ -n "${current}" ]]; then
+      host=$(jq -r '.spec.host // empty' <<< "${current}") || return 1
+      OPENSHIFT_ROUTE_STATE="Route still present${host:+ at ${host}} after delete request"
+      if jq -e --arg uid "$(jq -r '.metadata.uid' <<< "${route_json}")" '
+        .metadata.uid == $uid and .metadata.deletionTimestamp != null
+      ' <<< "${current}" >/dev/null; then
+        OPENSHIFT_ROUTE_STATE="Route deletion still pending${host:+ at ${host}}"
+      fi
+      warn "${AI_NS}/${feature} ${OPENSHIFT_ROUTE_STATE}"
+      return 1
+    fi
+    OPENSHIFT_ROUTE_STATE="disabled, installer Route deleted"
+    return 0
+  fi
+
   if [[ -z "${INGRESS_DOMAIN:-}" ]]; then
     INGRESS_DOMAIN=$(oc get ingresscontroller default -n openshift-ingress-operator \
       -o jsonpath='{.status.domain}' 2>/dev/null || echo "")
   fi
-
-  local route_host
-  route_host=$(openshift_route_host "${feature}")
-  if [[ -z "${route_host}" ]]; then
-    warn "Could not determine a host for the ${feature_label} Route"
+  host=$(openshift_route_host "${feature}") || return 1
+  if [[ -z "${host}" ]]; then
     warn "Set openshift.ingressDomain or openshift.routes.${feature}.host in ${CONFIG_FILE}"
     return 1
   fi
 
-  log "Creating ${feature_label} Route: http://${route_host} ..."
-
-  # Create the Route immediately — do not wait for the feature Service to exist.
-  # An OpenShift Route does not require its backend Service to be present at
-  # creation time: the router resolves the backend dynamically and returns 503
-  # until the service's endpoints appear, then serves traffic automatically.
-  # The operator can take time to create feature Services, so blocking on them
-  # here can leave an otherwise healthy deployment without its configured
-  # external endpoint.
-  if ! oc apply -f - <<EOF
-apiVersion: route.openshift.io/v1
-kind: Route
-metadata:
-  name: ${route_name}
-  namespace: ${AI_NS}
-  annotations:
-    haproxy.router.openshift.io/timeout: "600s"
-    haproxy.router.openshift.io/response-buffering: "disabled"
-spec:
-  host: ${route_host}
-  to:
-    kind: Service
-    name: ${svc_name}
-  port:
-    targetPort: 8080
-EOF
-  then
-    warn "Failed to create ${feature_label} Route ${AI_NS}/${route_name}"
-    return 1
+  manifest=$(jq -nc --arg name "${feature}" --arg namespace "${AI_NS}" --arg host "${host}" --arg service "${service}" '
+    {apiVersion: "route.openshift.io/v1", kind: "Route",
+     metadata: {name: $name, namespace: $namespace,
+       labels: {"app.kubernetes.io/managed-by": "splunk-ai-installer"},
+       annotations: {"haproxy.router.openshift.io/timeout": "600s",
+                     "haproxy.router.openshift.io/response-buffering": "disabled"}},
+     spec: {host: $host, to: {kind: "Service", name: $service}, port: {targetPort: 8080}}}
+  ') || return 1
+  if [[ -z "${route_json}" ]]; then
+    # Create can register a Route before the backing Service becomes Ready.
+    # It fails if another controller creates the Route after our lookup.
+    current=$(oc create -f - -o json <<< "${manifest}") || return 1
+  else
+    manifest=$(jq -ec --argjson desired "${manifest}" '
+      select(.metadata.resourceVersion) | {
+        metadata: (($desired.metadata | del(.name, .namespace)) + {resourceVersion: .metadata.resourceVersion}),
+        spec: $desired.spec
+      }
+    ' <<< "${route_json}") || return 1
+    current=$(oc patch route "${feature}" -n "${AI_NS}" --type=merge -p "${manifest}" -o json) || return 1
   fi
-
-  # Confirm the Route object now exists so a silent apply failure can't pass as success.
-  if ! oc get route "${route_name}" -n "${AI_NS}" >/dev/null 2>&1; then
-    warn "${feature_label} Route apply reported success but ${AI_NS}/${route_name} is not present"
-    return 1
-  fi
-
-  log "  ✓ ${feature_label} Route created: http://${route_host}"
-  log "    (Returns 503 until the ${feature_label} service endpoints come up — this is expected"
-  log "     while the operator finishes reconciling; it self-heals, no rerun needed.)"
+  OPENSHIFT_ROUTE_URL=$(jq -er '
+    select(.spec.host | type == "string" and length > 0)
+    | (if .spec.tls then "https://" else "http://" end) + .spec.host
+  ' <<< "${current}") || return 1
+  OPENSHIFT_ROUTE_STATE="enabled, ${OPENSHIFT_ROUTE_URL}"
 }
 
-create_saia_route() {
-  create_openshift_feature_route \
-    saia saia "${AI_PLATFORM_NAME}-saia-saia-service"
-}
-
-create_slim_route() {
-  create_openshift_feature_route \
-    slim slim "${AI_PLATFORM_NAME}-slim-slim-service"
+install_openshift_feature_route() {
+  local feature="$1" label="$2" enabled="$3"
+  step_start "${label} Route"
+  if ! reconcile_openshift_feature_route "${feature}" "${enabled}"; then
+    step_fail "${OPENSHIFT_ROUTE_STATE:-Route reconciliation failed}"
+    show_step_summary
+    err "Could not reconcile the ${label} Route"
+  fi
+  if [[ -n "${OPENSHIFT_ROUTE_URL}" ]]; then
+    step_ok
+  else
+    step_skip "${OPENSHIFT_ROUTE_STATE}"
+  fi
 }
 
 # Return the model-artifact profile used by an accelerator. Keep this selection
@@ -4158,7 +4238,10 @@ main_install() {
   SILENT_INSTALL="${SILENT_INSTALL:-false}"
   [[ "${SILENT_INSTALL}" == "true" ]] && AUTO_APPROVE=true
 
+  need yq
+  need jq
   load_config
+  load_openshift_route_config || err "Invalid OpenShift Route configuration in ${CONFIG_FILE}"
   require_object_store_credentials
   validate_image_config
   configure_images
@@ -4258,24 +4341,17 @@ main_install() {
   patch_openshift_slim_public_service_workaround
   step_ok
 
-  step_start "SAIA Route"
-  if openshift_route_enabled saia; then
-    create_saia_route
-    step_ok
-  else
-    step_skip "disabled"
-  fi
+  local saia_url slim_url saia_route_state slim_route_state
+  install_openshift_feature_route saia SAIA "${OPENSHIFT_SAIA_ROUTE_ENABLED}"
+  saia_url="${OPENSHIFT_ROUTE_URL}"
+  saia_route_state="${OPENSHIFT_ROUTE_STATE}"
 
-  step_start "SLIM Route"
-  if openshift_route_enabled slim; then
-    create_slim_route
-    step_ok
-  else
-    step_skip "disabled"
-  fi
+  install_openshift_feature_route slim SLIM "${OPENSHIFT_SLIM_ROUTE_ENABLED}"
+  slim_url="${OPENSHIFT_ROUTE_URL}"
+  slim_route_state="${OPENSHIFT_ROUTE_STATE}"
 
   step_start "Platform readiness"
-  if verify_all_pods_healthy; then
+  if verify_all_pods_healthy "${ALLOW_RAY_UPGRADE_DOWNTIME:-false}"; then
     step_ok
   else
     step_fail "workloads did not become Ready"
@@ -4290,17 +4366,13 @@ main_install() {
 
   show_step_summary
 
-  local saia_url="" slim_url=""
-  if openshift_route_enabled saia; then
-    saia_url="http://$(openshift_route_host saia)"
-  fi
-  if openshift_route_enabled slim; then
-    slim_url="http://$(openshift_route_host slim)/tenant/slim-api/v1alpha1"
-  fi
-
   log "============================================"
   log " Install complete"
   log "============================================"
+  log ""
+  log "External Routes (openshift.routes.<feature>.enabled):"
+  log "  SAIA: ${saia_route_state}"
+  log "  SLIM: ${slim_route_state}"
   log ""
   log "Next steps:"
   log "  1. Verify resources:"
@@ -4317,7 +4389,7 @@ main_install() {
   if [[ -n "$slim_url" ]]; then
   log ""
   log "  SLIM API URL (use this in AITK setup):"
-  log "     ${slim_url}"
+  log "     ${slim_url}/tenant/slim-api/v1alpha1"
   fi
   log ""
   log "Log file: ${LOG_FILE}"
@@ -4329,6 +4401,8 @@ main_delete() {
   log " Splunk AI tier — OpenShift Cleanup"
   log "============================================"
 
+  need yq
+  need jq
   load_config
 
   if ! oc whoami &>/dev/null; then
@@ -4340,6 +4414,7 @@ main_delete() {
   log "============================================"
   log ""
   warn "This will DELETE the AI Platform stack from the OpenShift cluster."
+  warn "An installer-created AI POD namespace is removed with its contents."
   warn "The cluster nodes themselves will remain running."
   warn "This action CANNOT be undone."
   log ""
@@ -4361,17 +4436,25 @@ main_delete() {
   local splunk_operator_ns="splunk-operator"
   verify_install_state_cluster
 
-  # ── 1. AI Platform CRs (trigger operator finalizers before namespace delete) ──
-  log "Removing SAIA and SLIM Routes..."
-  oc delete route saia slim -n "${AI_NS}" --ignore-not-found=true 2>/dev/null || true
+  local ai_namespace_component="namespace_$(printf '%s' "${AI_NS}" | tr -c 'a-zA-Z0-9._-' '_')"
+  local delete_ai_namespace=false feature
+  if component_is_owned "${ai_namespace_component}"; then
+    delete_ai_namespace=true
+  else
+    log "Removing installer-owned SAIA and SLIM Routes..."
+    for feature in saia slim; do
+      reconcile_openshift_feature_route "${feature}" false \
+        || err "Could not confirm cleanup of Route ${AI_NS}/${feature}. ${OPENSHIFT_ROUTE_STATE:-}"
+    done
+  fi
 
+  # ── 1. AI Platform CRs (trigger operator finalizers before namespace delete) ──
   log "Removing AIPlatform CR and waiting for finalizers..."
   oc delete aiplatform "${AI_PLATFORM_NAME}" -n "${AI_NS}" --timeout=120s 2>/dev/null || true
   oc delete standalone "${AI_STANDALONE_NAME}" -n "${AI_NS}" --timeout=60s 2>/dev/null || true
 
   # ── 2. AI Platform namespace (only when this installer created it) ──
-  local ai_namespace_component="namespace_$(printf '%s' "${AI_NS}" | tr -c 'a-zA-Z0-9._-' '_')"
-  if component_is_owned "${ai_namespace_component}"; then
+  if [[ "${delete_ai_namespace}" == "true" ]]; then
     log "Deleting installer-owned namespace ${AI_NS}..."
     force_delete_namespace "${AI_NS}" 180
   else
@@ -4508,7 +4591,7 @@ main_delete() {
   log " Cleanup complete"
   log "============================================"
   log ""
-  log "Only the AI Platform stack and shared components recorded as installer-owned were removed."
+  log "Removed the AI Platform stack and shared components recorded as installer-owned."
   log "Log file: ${LOG_FILE}"
 }
 
@@ -4629,7 +4712,9 @@ diagnose() {
 # preflight phase because some air-gap settings are converged by install first.
 validate_config() {
   need yq
+  need jq
   load_config
+  load_openshift_route_config || err "Invalid OpenShift Route configuration in ${CONFIG_FILE}"
 
   echo -e "\n\033[1;34m[VALIDATE]\033[0m Checking configuration completeness...\n" >&2
   local errors=0 warnings=0
@@ -4752,6 +4837,9 @@ Environment:
                          Equivalent to --silent on the install subcommand.
   AUTO_DIAGNOSE=false    Suppress automatic support-bundle collection on verify-pods/install failure.
   SKIP_IF_STAGED=0       Force re-download/re-upload even if models are already staged.
+  ALLOW_RAY_UPGRADE_DOWNTIME=true
+                        Allow install to suspend the old RayCluster when an owned
+                        replacement cannot schedule for lack of NVIDIA GPUs.
   ROTATE_JWT_SIGNER=true Replace the Splunk JWT signing Secret with a new key
                          (restarts Splunk; previously issued tokens stop validating).
 
@@ -4772,6 +4860,8 @@ EOF
 platform_readiness_snapshot() {
   PLATFORM_PENDING_REASON=""
   local pod_json bad_pods platform_json cr_json pending feature aiservice_name
+  local require_ray_defaults=false
+  [[ "${1:-false}" != "true" ]] || require_ray_defaults=true
 
   pod_json=$(oc get pods -n "${AI_NS}" -o json 2>/dev/null) || {
     PLATFORM_PENDING_REASON="Cannot list pods in ${AI_NS}"
@@ -4825,7 +4915,8 @@ platform_readiness_snapshot() {
     [[ -z "${pending}" ]] || PLATFORM_PENDING_REASON+="${PLATFORM_PENDING_REASON:+$'\n'}${pending}"
   done < <(yq eval '.aiPlatform.features[].name // ""' "${CONFIG_FILE}" 2>/dev/null || true)
 
-  if yq eval '.aiPlatform.features[].name // ""' "${CONFIG_FILE}" 2>/dev/null | grep -qx saia; then
+  if [[ "${require_ray_defaults}" == "true" ]] ||
+    yq eval '.aiPlatform.features[].name // ""' "${CONFIG_FILE}" 2>/dev/null | grep -qx saia; then
     local ray_service_name ray_cluster_name
     # The operator names the RayService after the AIPlatform. The
     # status.rayServiceName field contains the generated head Service name and
@@ -4835,7 +4926,9 @@ platform_readiness_snapshot() {
       PLATFORM_PENDING_REASON+="${PLATFORM_PENDING_REASON:+$'\n'}RayService ${ray_service_name:-<unresolved>} does not exist for AIPlatform ${AI_PLATFORM_NAME}"
     else
       pending=$(printf '%s\n' "${cr_json}" | jq -r '
-        if ((.status.serviceStatus // "") == "Running") or
+        if (.status.pendingServiceStatus.rayClusterName // "") != "" then
+          "RayService \(.metadata.name): replacement \(.status.pendingServiceStatus.rayClusterName) is pending"
+        elif ((.status.serviceStatus // "") == "Running") or
            any((.status.conditions // [])[]; .type == "Ready" and .status == "True")
         then "" else "RayService \(.metadata.name): serviceStatus=\(.status.serviceStatus // "Unknown")" end' 2>/dev/null || true)
       [[ -z "${pending}" ]] || PLATFORM_PENDING_REASON+="${PLATFORM_PENDING_REASON:+$'\n'}${pending}"
@@ -4844,11 +4937,17 @@ platform_readiness_snapshot() {
       if [[ -z "${ray_cluster_name}" ]] || ! cr_json=$(oc get raycluster "${ray_cluster_name}" -n "${AI_NS}" -o json 2>/dev/null); then
         PLATFORM_PENDING_REASON+="${PLATFORM_PENDING_REASON:+$'\n'}RayCluster ${ray_cluster_name:-<unresolved>} does not exist for RayService ${ray_service_name}"
       else
-        pending=$(printf '%s\n' "${cr_json}" | jq -r '
+        pending=$(printf '%s\n' "${cr_json}" | jq -r --argjson require_defaults "${require_ray_defaults}" '
+          def telemetry_defaults_present:
+            any(.spec.headGroupSpec.template.spec.containers[]? | select(.name == "ray-head");
+              (.env // [] | map({key: .name, value: .value}) | from_entries)
+              | .RAY_USAGE_STATS_ENABLED == "0" and .VLLM_NO_USAGE_STATS == "1" and .DO_NOT_TRACK == "1");
           (.status.desiredWorkerReplicas // 0) as $desired
           | (.status.readyWorkerReplicas // 0) as $ready
           | (any((.status.conditions // [])[]; .type == "RayClusterProvisioned" and .status == "True")) as $provisioned
-          | if ((((.status.state // "") | ascii_downcase) == "ready") or $provisioned) and ($ready >= $desired)
+          | if $require_defaults and (telemetry_defaults_present | not) then
+              "RayCluster \(.metadata.name): waiting for the active head template to pick up the new telemetry defaults"
+            elif ((((.status.state // "") | ascii_downcase) == "ready") or $provisioned) and ($ready >= $desired)
             then "" else "RayCluster \(.metadata.name): state=\(.status.state // "Unknown") workers=\($ready)/\($desired)" end' 2>/dev/null || true)
         [[ -z "${pending}" ]] || PLATFORM_PENDING_REASON+="${PLATFORM_PENDING_REASON:+$'\n'}${pending}"
       fi
@@ -4858,16 +4957,75 @@ platform_readiness_snapshot() {
   [[ -z "${PLATFORM_PENDING_REASON}" ]]
 }
 
+# KubeRay v1.2.2 keeps the active cluster serving until the replacement is
+# ready. In a maintenance window, suspend the verified active cluster once
+# its replacement is blocked on GPUs. KubeRay promotes the replacement.
+suspend_gpu_blocked_active_ray_cluster() {
+  local platform_uid service snapshot_filter snapshot service_uid generation active pending
+  local clusters owners active_uid active_version pending_uid pods current patch
+  platform_uid=$(oc get aiplatform "${AI_PLATFORM_NAME}" -n "${AI_NS}" -o jsonpath='{.metadata.uid}') || return 1
+  [[ -n "${platform_uid}" ]] || return 1
+  snapshot_filter='
+    select(.metadata.deletionTimestamp == null and .metadata.generation != null
+      and .status.observedGeneration == .metadata.generation
+      and any(.metadata.ownerReferences[]?; .kind == "AIPlatform" and .uid == $platform_uid))
+    | (.status.activeServiceStatus.rayClusterName // "") as $active
+    | (.status.pendingServiceStatus.rayClusterName // "") as $pending
+    | select(.metadata.uid != null and $active != "" and $pending != "" and $active != $pending)
+    | [.metadata.uid, .metadata.generation, $active, $pending] | @tsv'
+  service=$(oc get rayservices.ray.io "${AI_PLATFORM_NAME}" -n "${AI_NS}" --ignore-not-found -o json) || return 1
+  snapshot=$(jq -er --arg platform_uid "${platform_uid}" "${snapshot_filter}" <<< "${service}") || return 1
+  read -r service_uid generation active pending <<< "${snapshot}"
+  clusters=$(oc get rayclusters.ray.io "${active}" "${pending}" -n "${AI_NS}" --ignore-not-found -o json) || return 1
+  owners=$(jq -er --arg service_uid "${service_uid}" --arg active "${active}" --arg pending "${pending}" '
+    .items | map(select(.metadata.deletionTimestamp == null and .spec.suspend != true
+      and any(.metadata.ownerReferences[]?; .kind == "RayService" and .controller == true and .uid == $service_uid)))
+    | (first(.[] | select(.metadata.name == $active and .metadata.resourceVersion != null))) as $old
+    | (first(.[] | select(.metadata.name == $pending))) as $new
+    | [$old.metadata.uid, $old.metadata.resourceVersion, $new.metadata.uid]
+    | select(all(.[]; type == "string" and length > 0)) | @tsv
+  ' <<< "${clusters}") || return 1
+  read -r active_uid active_version pending_uid <<< "${owners}"
+
+  pods=$(oc get pods -n "${AI_NS}" -l "ray.io/node-type=worker,ray.io/cluster in (${active},${pending})" -o json) || return 1
+  jq -e --arg active_uid "${active_uid}" --arg pending_uid "${pending_uid}" '
+    def belongs_to($uid):
+      .metadata.deletionTimestamp == null
+      and any(.metadata.ownerReferences[]?; .kind == "RayCluster" and .controller == true and .uid == $uid);
+    any(.items[]; belongs_to($active_uid) and .status.phase == "Running"
+      and any(.spec.containers[]?;
+        ((.resources.requests["nvidia.com/gpu"] // .resources.limits["nvidia.com/gpu"] // 0) | tonumber) > 0))
+    and any(.items[]; belongs_to($pending_uid) and .status.phase == "Pending"
+      and any(.status.conditions[]?;
+        .type == "PodScheduled" and .status == "False" and .reason == "Unschedulable"
+        and ((.message // "") | contains("Insufficient nvidia.com/gpu"))))
+  ' <<< "${pods}" >/dev/null || return 1
+
+  # Recheck which clusters are active and pending immediately before patching.
+  service=$(oc get rayservices.ray.io "${AI_PLATFORM_NAME}" -n "${AI_NS}" --ignore-not-found -o json) || return 1
+  current=$(jq -er --arg platform_uid "${platform_uid}" "${snapshot_filter}" <<< "${service}") || return 1
+  [[ "${current}" == "${snapshot}" ]] || return 1
+  patch=$(jq -nc --arg uid "${active_uid}" --arg version "${active_version}" '
+    {metadata: {uid: $uid, resourceVersion: $version}, spec: {suspend: true}}') || return 1
+  oc patch rayclusters.ray.io "${active}" -n "${AI_NS}" --type=merge -p "${patch}" >/dev/null || return 1
+  warn "Suspended RayCluster ${AI_NS}/${active} to release GPUs for ${pending} (RayService generation ${generation}). Inference pauses until the replacement is ready."
+}
+
 verify_all_pods_healthy() {
   [[ -n "${AI_NS:-}" ]] || load_config
   local timeout="${PLATFORM_READY_TIMEOUT:-1800}" interval="${PLATFORM_READY_POLL_INTERVAL:-15}" elapsed=0
+  local allow_downtime="${1:-false}" suspended=false
   log "Waiting for pods, AIPlatform, AIServices, Ray clusters, and Ray Serve to become ready (timeout: ${timeout}s)..."
   while (( elapsed <= timeout )); do
-    if platform_readiness_snapshot; then
+    if platform_readiness_snapshot "${allow_downtime}"; then
       log "✓ AI Platform pods and workload resources are Ready"
       return 0
     fi
     if (( elapsed < timeout )); then
+      if [[ "${allow_downtime}" == "true" && "${suspended}" == "false" ]] &&
+        suspend_gpu_blocked_active_ray_cluster; then
+        suspended=true
+      fi
       log "  Still reconciling (${elapsed}s/${timeout}s): $(printf '%s' "${PLATFORM_PENDING_REASON}" | head -1)"
       sleep "${interval}"
       elapsed=$((elapsed + interval))
@@ -4924,7 +5082,10 @@ delegate_airgap_install_if_needed() {
   [[ -f "${CONFIG_FILE}" ]] || err "Air-gap mode requires a cluster configuration file: ${CONFIG_FILE}"
   [[ "$(uname -s)" == "Linux" ]] \
     || err "OpenShift air-gap installation requires a Linux installer machine because Red Hat oc-mirror is Linux-only."
+  need yq
+  need jq
   load_config
+  load_openshift_route_config || err "Invalid OpenShift Route configuration in ${CONFIG_FILE}"
   require_object_store_credentials
   configure_openshift_insecure_endpoints "${CONFIG_FILE}" \
     || err "Could not configure OpenShift insecure registry/object-store access"

@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+Changes to the default services (PSB SEC-OFF-DEFT-5, CCF-18273):
+- Vendor usage telemetry is off by default. The operator sets
+  `RAY_USAGE_STATS_ENABLED=0`, `VLLM_NO_USAGE_STATS=1` and `DO_NOT_TRACK=1` on
+  the Ray head and worker pods, and `DISABLE_TELEMETRY=true` on Weaviate.
+- The Weaviate Go profiler (port 6060) is off by default
+  (`GO_PROFILING_DISABLE=true`).
+- Ray Serve (port 8000) accepts connections only from pods in the AIPlatform
+  namespace and from the KubeRay operator. When `spec.ingress` is enabled, it
+  also accepts the OpenShift router and the namespace in the new Helm value
+  `ingressControllerNamespace` (operator environment variable
+  `INGRESS_CONTROLLER_NAMESPACE`).
+- The OpenShift installer validates Route switches before applying changes,
+  removes installer-managed SAIA and SLIM Routes when disabled, and reports
+  retained Routes in its summary. Earlier installers could ignore a YAML
+  boolean `enabled: false`. Reinstalling with that setting now removes an
+  installer-managed Route if one exists.
+- Omitting `aiPlatform.features` or setting it to `[]` keeps the default SAIA
+  workload internal. List `saia` explicitly and enable its Route to publish the
+  installer-managed endpoint.
+- At startup the operator logs its listeners and each AIPlatform's feature
+  configuration, including telemetry and profiler defaults.
+- OpenShift upgrades on the minimum two-GPU deployment can opt into a
+  maintenance window to activate the new Ray defaults. The installer
+  temporarily interrupts inference to free GPUs when the replacement Ray
+  worker cannot schedule. See the
+  [two-GPU upgrade procedure](docs/ai-pod-docs/openshift-readme.md#upgrade-on-the-minimum-two-gpu-deployment).
+
+### On by default
+These changes turn no feature on by default. For every service, port and
+outbound connection that is on by default, see
+[Default services and ports](docs/ai-pod-docs/openshift-readme.md#default-services-and-ports).
+
 ### Added
 - Comprehensive Helm chart testing with lint, template validation, and install/upgrade/uninstall tests
 - GitHub issue templates (bug report, feature request)

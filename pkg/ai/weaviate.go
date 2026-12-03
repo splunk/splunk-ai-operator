@@ -217,6 +217,9 @@ func (r *AIPlatformReconciler) ReconcileWeaviateDatabase(ctx context.Context, in
 				// port contract explicit for the 50051 containerPort/service declared below.
 				// Required by SAIA v2 which uses the Weaviate python v4 gRPC client.
 				{Name: "GRPC_PORT", Value: "50051"},
+				// No profiler on 6060 and no vendor telemetry (CCF-18273).
+				{Name: "GO_PROFILING_DISABLE", Value: "true"},
+				{Name: "DISABLE_TELEMETRY", Value: "true"},
 			},
 		}}
 		return nil

@@ -56,6 +56,7 @@ func (r *AIPlatformReconciler) Reconcile(ctx context.Context, p *aiApi.AIPlatfor
 		latest.Status.VectorDbServiceName = p.Status.VectorDbServiceName
 		_ = r.Status().Update(ctx, latest)
 	}()
+	logFeatureConfiguration(ctx, p)
 	raybuilder := raybuilder.New(r.p, r.Client, r.Scheme, r.Recorder)
 	sidecarBuilder := sidecars.New(r.Client, r.Scheme, r.Recorder, r.p)
 	var scaleResult reconcile.Result

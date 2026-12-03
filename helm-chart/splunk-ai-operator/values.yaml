@@ -87,6 +87,11 @@ podLabels: {}
 # TODO: should we have an extra clusterWideAccess flag? If so, all of the rbac templates need to be updated
 watchNamespace: ""
 
+# Namespace of an additional Ingress controller, such as ingress-nginx.
+# When spec.ingress.enabled is true, the Ray NetworkPolicy admits the OpenShift
+# router and any controller namespace configured here to Ray Serve.
+ingressControllerNamespace: ""
+
 # Webhook configuration
 webhook:
   enabled: true  # Enable webhook server for validating/mutating admission control

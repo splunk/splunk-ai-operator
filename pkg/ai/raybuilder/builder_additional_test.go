@@ -8,6 +8,7 @@ import (
 	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
 	aiv1 "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -876,4 +877,29 @@ func TestBuilder_buildClusterConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildLeavesRayPodIdentityLabelsToKubeRay(t *testing.T) {
+	t.Setenv("INSTANCE_FILE", "../../../config/configs/instance.yaml")
+	t.Setenv("WORKER_SCALE_FILE", "../../../config/configs/worker-scale.yaml")
+	platform := newScaleFactorTestPlatform(nil)
+	platform.Labels = map[string]string{
+		"ray.io/cluster":               "custom-value",
+		"ray.io/is-ray-node":           "custom-value",
+		"app.kubernetes.io/created-by": "custom-value",
+		"team":                         "inference",
+	}
+
+	builder := New(platform, nil, nil, nil)
+	rayService, err := builder.Build(context.Background())
+	require.NoError(t, err)
+	spec := rayService.Spec.RayClusterSpec
+	assert.Equal(t, map[string]string{"team": "inference"}, spec.HeadGroupSpec.Template.Labels)
+	require.NotEmpty(t, spec.WorkerGroupSpecs)
+	for _, worker := range spec.WorkerGroupSpecs {
+		assert.Equal(t, map[string]string{"team": "inference", "gpu-tier": worker.GroupName}, worker.Template.Labels)
+	}
+	// The head Service also uses the propagated platform metadata.
+	assert.Len(t, platform.Labels, 4)
+	assert.Equal(t, platform.Labels, spec.HeadGroupSpec.HeadService.Labels)
 }

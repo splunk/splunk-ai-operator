@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	rayv1 "github.com/ray-project/kuberay/ray-operator/apis/ray/v1"
+	kuberayutils "github.com/ray-project/kuberay/ray-operator/controllers/ray/utils"
 	enterpriseApi "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/splunk/splunk-ai-operator/internal/telemetry"
 	"github.com/splunk/splunk-ai-operator/pkg/ai/podsecurity"
@@ -779,7 +781,7 @@ func (b *Builder) buildClusterConfig(ctx context.Context) (*rayv1.RayClusterSpec
 	// RayClusters contend with the stable RayService head Service.
 
 	head.Template.ObjectMeta.Annotations = annotations
-	head.Template.ObjectMeta.Labels = labels
+	head.Template.ObjectMeta.Labels = rayPodTemplateLabels(labels)
 
 	instanceFile := os.Getenv("INSTANCE_FILE")
 	if instanceFile == "" {
@@ -840,7 +842,7 @@ func (b *Builder) buildClusterConfig(ctx context.Context) (*rayv1.RayClusterSpec
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Annotations: annotations,
-					Labels:      labels,
+					Labels:      rayPodTemplateLabels(labels),
 				},
 				Spec: b.makeWorkerTemplate(cfg).Spec,
 			},
@@ -935,11 +937,21 @@ func (b *Builder) rayS3DownloadEnv() []corev1.EnvVar {
 	return out
 }
 
+// telemetryOptOutEnv turns off Ray and vLLM usage telemetry (CCF-18273).
+func telemetryOptOutEnv() []corev1.EnvVar {
+	return []corev1.EnvVar{
+		{Name: "RAY_USAGE_STATS_ENABLED", Value: "0"},
+		{Name: "VLLM_NO_USAGE_STATS", Value: "1"},
+		{Name: "DO_NOT_TRACK", Value: "1"},
+	}
+}
+
 func (b *Builder) makeHeadTemplate() corev1.PodTemplateSpec {
 	headEnv := []corev1.EnvVar{
 		{Name: "DEFAULT_GPU_TYPE", Value: b.effectiveAcceleratorType()},
 		{Name: "CLUSTER_NAME", Value: "ai-platform-models"}, // FIXME
 	}
+	headEnv = append(headEnv, telemetryOptOutEnv()...)
 	headEnv = append(headEnv, b.rayS3DownloadEnv()...)
 	headEnv = append(headEnv, b.objectStorageSecretEnv()...)
 	spec := corev1.PodSpec{
@@ -1032,6 +1044,8 @@ func (b *Builder) makeWorkerTemplate(cfg InstanceDetail) corev1.PodTemplateSpec 
 		{Name: "GPG_PUBLICKEY_PATH", Value: "kv-splunk/al-platform.ray-worker-sa/gpgkey"}, // FIXME
 		{Name: "GPU_TYPE", Value: b.effectiveAcceleratorType()},                           // FIXME
 	}
+	// Telemetry is off by default; cfg.Env below can override it.
+	defaultEnv = append(defaultEnv, telemetryOptOutEnv()...)
 
 	// Combine defaultEnv with cfg.Env to create combinedEnv
 	combinedEnv := make([]corev1.EnvVar, len(defaultEnv))
@@ -1142,6 +1156,16 @@ func SetImageRegistry(key, defaultValue string) string {
 		return val
 	}
 	return defaultValue
+}
+
+// KubeRay sets the identity labels used to select Ray pods. Leave those
+// labels unset in pod templates so platform metadata cannot override them.
+func rayPodTemplateLabels(labels map[string]string) map[string]string {
+	templateLabels := maps.Clone(labels)
+	delete(templateLabels, kuberayutils.RayClusterLabelKey)
+	delete(templateLabels, kuberayutils.RayNodeLabelKey)
+	delete(templateLabels, kuberayutils.KubernetesCreatedByLabelKey)
+	return templateLabels
 }
 
 func buildWorkerAnnotationsAndLabels(aiPlatform *enterpriseApi.AIPlatform, cfg InstanceDetail) (map[string]string, map[string]string) {

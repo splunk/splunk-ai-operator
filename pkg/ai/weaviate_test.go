@@ -169,6 +169,8 @@ func TestReconcileWeaviateDatabase(t *testing.T) {
 			envMap[e.Name] = e.Value
 		}
 		assert.Equal(t, "50051", envMap["GRPC_PORT"])
+		assert.Equal(t, "true", envMap["GO_PROFILING_DISABLE"])
+		assert.Equal(t, "true", envMap["DISABLE_TELEMETRY"])
 
 		// Verify Service created with both http and grpc ports
 		svc := &corev1.Service{}
