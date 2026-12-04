@@ -2005,6 +2005,7 @@ _render_internal_splunk_https_manifests() (
   eval "$(_extract_fn _apply_internal_splunk_standalone_cr)"
   eval "$(_extract_fn install_splunk_standalone)"
   eval "$(_extract_fn render_slim_route_config)"
+  eval "$(_extract_fn validate_bundled_splunk_issuer)"
   eval "$(_extract_fn install_ai_platform_cr)"
 
   log() { :; }
@@ -3226,6 +3227,7 @@ _render_cr() {
 }
 _render_cr_inner() {
   eval "$(_extract_fn install_ai_platform_cr)"
+  eval "$(_extract_fn validate_bundled_splunk_issuer)"
   # install_ai_platform_cr lists pull Secrets through these (MPR-193).
   for _f in configured_pull_secret_names _pull_secret_file ensure_configured_pull_secrets image_pull_secret_names; do
     eval "$(_extract_fn "${_f}")"
@@ -3262,6 +3264,54 @@ for _p in cpuonly fullfeature; do
     "issuer-ca,https://slim.example:8443" \
     "$(_render_cr "${_slim_route_cfg}" | command yq eval '[.spec.splunkConfiguration.caCertRef.name, .spec.splunkConfiguration.aitkSlimOrigin] | join(",")' -)"
 done
+
+_exercise_bundled_splunk_issuer_gate() (
+  local scenario="$1"
+  SPLUNK_MODE="$2"
+  AI_PLATFORM_PROFILE="$3"
+  AI_NS=fixture-ns
+  AI_STANDALONE_NAME=fixture
+  CONFIG_FILE=unused
+
+  eval "$(_extract_fn validate_bundled_splunk_issuer)"
+  eval "$(_extract_fn internal_splunk_management_url)"
+  eval "$(_extract_fn internal_splunk_pod_name)"
+  k0s_agentruntime_feature_enabled() { [[ "$scenario" != no-runtime ]]; }
+  k0s_slim_feature_enabled() { [[ "$scenario" != no-slim ]]; }
+  err() { echo "$*" >&2; return 1; }
+  log() { :; }
+  yq() {
+    [[ "$scenario" != skip ]] || { echo "Unexpected CA lookup" >&2; return 99; }
+    if [[ "$scenario" != no-ref ]]; then echo issuer-ca; fi
+  }
+  kubectl() {
+    [[ "$*" == '-n fixture-ns get secret issuer-ca -o jsonpath={.data.ca\.crt}' ]] || return 1
+    [[ "$scenario" != no-secret ]] || return 1
+    echo 'Y2EtZml4dHVyZQ=='
+  }
+  _check_bundled_splunk_issuer() {
+    [[ "$*" == 'splunk-fixture-standalone-0 https://splunk-fixture-standalone-service:8089 Y2EtZml4dHVyZQ==' ]] || return 1
+    if [[ "$scenario" == wrong-host ]]; then
+      echo certificate-verification-failed
+      return 1
+    fi
+    [[ "$scenario" == valid ]]
+  }
+  validate_bundled_splunk_issuer
+)
+
+suite "Bundled Splunk issuer preflight"
+assert_rc "checks the bundled issuer for cpuOnly" 0 _exercise_bundled_splunk_issuer_gate valid internal cpuOnly
+assert_rc "checks the bundled issuer for fullfeature" 0 _exercise_bundled_splunk_issuer_gate valid internal fullfeature
+assert_rc "requires an issuer CA reference" 1 _exercise_bundled_splunk_issuer_gate no-ref internal cpuOnly
+assert_rc "requires a readable issuer CA Secret" 1 _exercise_bundled_splunk_issuer_gate no-secret internal fullfeature
+assert_contains "explains issuer hostname verification failures" "certificate SAN includes the issuer host" \
+  "$(_exercise_bundled_splunk_issuer_gate wrong-host internal cpuOnly 2>&1)"
+assert_rc "preserves external Splunk configuration" 0 _exercise_bundled_splunk_issuer_gate skip external cpuOnly
+assert_rc "preserves the legacy profile" 0 _exercise_bundled_splunk_issuer_gate skip internal full
+assert_rc "skips the check without SLIM" 0 _exercise_bundled_splunk_issuer_gate no-slim internal cpuOnly
+assert_rc "skips the check without AgentRuntime" 0 _exercise_bundled_splunk_issuer_gate no-runtime internal fullfeature
+
 # A numeric-only ServiceAccount name is a valid DNS name but must stay a YAML string in the CR.
 _num_sa="$(_profile_cfg cpuonly numsa '.aiPlatform.features[1].serviceAccountName = "123"')"
 assert_eq "a numeric-only serviceAccountName passes validation" "" "$(_profile_problems "${_num_sa}")"
