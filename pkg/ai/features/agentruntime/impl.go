@@ -844,7 +844,7 @@ func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *ai
 
 	deployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      ai.Name + "-agentruntime-deployment",
+			Name:      agentRuntimeDeploymentName(ai.Name),
 			Namespace: ai.Namespace,
 		},
 	}
@@ -935,6 +935,10 @@ func (r *AgentRuntimeReconciler) reconcileService(ctx context.Context, ai *aiv1.
 
 	labels, _ := labelsAndAnnotations(ai)
 	selectorLabels := agentRuntimeSelectorLabels(ai)
+	// Keep ServiceMonitor discovery consistent even when the AIService supplies these labels.
+	for name, value := range selectorLabels {
+		labels[name] = value
+	}
 	annotations := common.FilterPropagatedAnnotations(ai.Annotations)
 	svc := &corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{
@@ -985,7 +989,7 @@ func (r *AgentRuntimeReconciler) reconcileHPA(ctx context.Context, ai *aiv1.AISe
 			ScaleTargetRef: autoscalingv2.CrossVersionObjectReference{
 				APIVersion: "apps/v1",
 				Kind:       "Deployment",
-				Name:       ai.Name + "-agentruntime-deployment",
+				Name:       agentRuntimeDeploymentName(ai.Name),
 			},
 			MinReplicas: &policy.MinReplicas,
 			MaxReplicas: policy.MaxReplicas,
@@ -1009,7 +1013,7 @@ func (r *AgentRuntimeReconciler) reconcileHPA(ctx context.Context, ai *aiv1.AISe
 }
 
 func (r *AgentRuntimeReconciler) reconcileServiceMonitor(ctx context.Context, ai *aiv1.AIService) error {
-	name := ai.Name + "-agentruntime-metrics"
+	name := agentRuntimeMonitorName(ai.Name)
 	if !ai.Spec.Metrics.Enabled {
 		return r.deleteOwnedObject(ctx, ai, &monitoringv1.ServiceMonitor{}, name)
 	}
@@ -1027,6 +1031,10 @@ func (r *AgentRuntimeReconciler) reconcileServiceMonitor(ctx context.Context, ai
 			Namespace: ai.Namespace,
 		},
 	}
+	path := ai.Spec.Metrics.Path
+	if path == "" {
+		path = "/metrics"
+	}
 	_, err = controllerutil.CreateOrUpdate(ctx, r.Client, sm, func() error {
 		if err := common.ClaimOrRefuse(ai, sm, r.Scheme); err != nil {
 			return err
@@ -1036,12 +1044,20 @@ func (r *AgentRuntimeReconciler) reconcileServiceMonitor(ctx context.Context, ai
 				MatchLabels: agentRuntimeSelectorLabels(ai),
 			},
 			Endpoints: []monitoringv1.Endpoint{
-				{Port: "metrics", Path: ai.Spec.Metrics.Path, Scheme: "http"},
+				{Port: "metrics", Path: path, Scheme: "http"},
 			},
 		}
 		return nil
 	})
 	return err
+}
+
+func agentRuntimeMonitorName(aiServiceName string) string {
+	return aiServiceName + "-agentruntime-metrics"
+}
+
+func agentRuntimeDeploymentName(aiServiceName string) string {
+	return aiServiceName + "-agentruntime-deployment"
 }
 
 func agentRuntimeWorkloadName(aiServiceName string) string {

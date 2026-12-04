@@ -23,8 +23,10 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/tools/record"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -315,12 +317,14 @@ func TestAgentRuntimeReconciler_ReconcilesOnlyOwnedService(t *testing.T) {
 }
 
 func TestAgentRuntimeReconciler_ReconcilesServiceMonitorLikeSAIA(t *testing.T) {
+	ctx := context.Background()
 	scheme := buildAgentRuntimeTestScheme(t)
 	ai := &aiv1.AIService{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "stack-agentruntime-mltk",
 			Namespace: "default",
 			UID:       types.UID("agent-runtime-monitor-uid"),
+			Labels:    map[string]string{"app": "custom-app", "component": "custom-component"},
 		},
 		Spec: aiv1.AIServiceSpec{
 			Feature: aiv1.FeatureSpec{Name: "agentruntime", Provider: "mltk", NetworkPolicy: testNetworkPolicy()},
@@ -339,10 +343,11 @@ func TestAgentRuntimeReconciler_ReconcilesServiceMonitorLikeSAIA(t *testing.T) {
 		Recorder: record.NewFakeRecorder(10),
 	}
 
-	require.NoError(t, reconciler.reconcileServiceMonitor(context.Background(), ai))
+	require.NoError(t, reconciler.reconcileService(ctx, ai))
+	require.NoError(t, reconciler.reconcileServiceMonitor(ctx, ai))
 
 	monitor := &monitoringv1.ServiceMonitor{}
-	require.NoError(t, fakeClient.Get(context.Background(), types.NamespacedName{
+	require.NoError(t, fakeClient.Get(ctx, types.NamespacedName{
 		Name:      ai.Name + "-agentruntime-metrics",
 		Namespace: ai.Namespace,
 	}, monitor))
@@ -352,6 +357,20 @@ func TestAgentRuntimeReconciler_ReconcilesServiceMonitorLikeSAIA(t *testing.T) {
 	assert.Equal(t, "/custom-metrics", monitor.Spec.Endpoints[0].Path)
 	assert.Equal(t, "http", monitor.Spec.Endpoints[0].Scheme)
 	assert.Equal(t, ai.UID, monitor.OwnerReferences[0].UID)
+
+	service := &corev1.Service{}
+	require.NoError(t, fakeClient.Get(ctx, ctrlclient.ObjectKey{Namespace: ai.Namespace, Name: ServiceName(ai.Name)}, service))
+	selector, err := metav1.LabelSelectorAsSelector(&monitor.Spec.Selector)
+	require.NoError(t, err)
+	assert.True(t, selector.Matches(labels.Set(service.Labels)))
+	assert.Contains(t, service.Spec.Ports, corev1.ServicePort{
+		Name: "metrics", Port: 9090, TargetPort: intstr.FromInt(9090), Protocol: corev1.ProtocolTCP,
+	})
+
+	ai.Spec.Metrics.Path = ""
+	require.NoError(t, reconciler.reconcileServiceMonitor(ctx, ai))
+	require.NoError(t, fakeClient.Get(ctx, ctrlclient.ObjectKeyFromObject(monitor), monitor))
+	assert.Equal(t, "/metrics", monitor.Spec.Endpoints[0].Path)
 }
 
 func TestAgentRuntimeReconciler_DefaultsOmittedHPAFields(t *testing.T) {
