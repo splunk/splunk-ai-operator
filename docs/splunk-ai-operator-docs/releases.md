@@ -95,6 +95,29 @@ docker pull ghcr.io/splunk/splunk-ai-operator:v0.2.0
 
 ---
 
+## Docker Hub image signing
+
+GitHub Actions builds and pushes the release image to GHCR and Docker Hub. It
+publishes `dockerhub-image.json` with the GitHub release, recording the Docker
+Hub image reference, the build digest, and the source commit.
+
+The GitLab pull mirror starts a signing job for each protected version tag. The
+job waits for the release asset, matches its source commit to the mirrored tag,
+and checks the Docker Hub digest before signing and verifying it.
+
+Enable pipelines for mirrored updates and protect the `v*` tags. Grant the
+mirror project production Docker signing for protected refs. Configure the
+following protected variables in GitLab.
+
+- `BUILD_IMAGE` supplies Docker Buildx, curl, jq, and `artifact-ci`.
+- `SIGNING_SERVICE_ADDR` is the production signing job token audience.
+- `DOCKERHUB_USER` and `DOCKERHUB_TOKEN` give the signing job write access to
+  `splunk/splunk-ai-operator`. Mask the token.
+
+Check the GitLab pipeline after GitHub has published the release. If the job
+times out or the same tag is republished, retry signing on the mirrored tag
+after GitHub updates the release asset.
+
 ## Version Format
 
 We follow [Semantic Versioning 2.0.0](https://semver.org/):
