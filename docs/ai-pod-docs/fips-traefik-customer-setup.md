@@ -145,6 +145,11 @@ These events are off by default.
 The private callback listener on `:8080` and the upstream to the OpenShift
 internal router on port `80` use HTTP. They have no TLS events.
 
+By default, Traefik also checks for new Traefik releases. This check is a TLS
+connection from Traefik to `https://update.traefik.io/`, and it has no TLS
+events. To remove this connection, turn off the check with
+`--global.checkNewVersion=false`.
+
 ### Turn on the events
 
 1. Add these settings to the Traefik container. Keep the other arguments of
@@ -155,6 +160,7 @@ internal router on port `80` use HTTP. They have no TLS events.
    | Environment variable `SPLUNK_TRAEFIK_TLS_CONNECTION_LOG` | `true` |
    | Argument `--log.level` | `INFO` or `DEBUG` |
    | Argument `--log.format` | `json` |
+   | Argument `--global.checkNewVersion` | `false` |
 
    ```yaml
    containers:
@@ -164,6 +170,7 @@ internal router on port `80` use HTTP. They have no TLS events.
          # Keep the existing arguments.
          - --log.level=INFO
          - --log.format=json
+         - --global.checkNewVersion=false
        env:
          - name: SPLUNK_TRAEFIK_TLS_CONNECTION_LOG
            value: "true"
