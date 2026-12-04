@@ -32,11 +32,15 @@ func TestLifecycleCollector(t *testing.T) {
 			}
 			deployment := &appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
-					Name: agentRuntimeDeploymentName(ai.Name), Namespace: ai.Namespace, Generation: 3,
+					Name: DeploymentName(ai.Name), Namespace: ai.Namespace, Generation: 3,
 					OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(ai, aiv1.GroupVersion.WithKind("AIService"))},
 				},
 				Spec:   appsv1.DeploymentSpec{Replicas: ptr(int32(3))},
 				Status: appsv1.DeploymentStatus{ObservedGeneration: 3, AvailableReplicas: 3},
+			}
+			// A fullfeature upgrade may still be using the original Deployment.
+			if profile == aiv1.AIPlatformProfileFullFeature {
+				deployment.Name = legacyRuntimeDeploymentName(ai.Name)
 			}
 			setRuntimeCondition(ai, schemaReady, metav1.ConditionTrue, "Succeeded", "synthetic sensitive text")
 			setRuntimeCondition(ai, "Ready", metav1.ConditionTrue, "Available", "")

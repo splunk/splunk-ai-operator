@@ -45,7 +45,7 @@ func TestRuntimeReconcileReversibleTransition(t *testing.T) {
 			require.NoError(t, r.Reconcile(ctx, ai))
 			assertConditionTrue(t, ai.Status.Conditions, "Ready")
 
-			depKey := client.ObjectKey{Namespace: ai.Namespace, Name: ai.Name + "-agentruntime-deployment"}
+			depKey := client.ObjectKey{Namespace: ai.Namespace, Name: DeploymentName(ai.Name)}
 			getDeployment := func() *appsv1.Deployment {
 				t.Helper()
 				dep := &appsv1.Deployment{}

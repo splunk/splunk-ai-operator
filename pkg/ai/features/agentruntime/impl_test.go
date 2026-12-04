@@ -106,7 +106,7 @@ func TestAgentRuntimeFactoryHandler_ReconcilesLifecycle(t *testing.T) {
 		assert.NotEqual(t, "PGSSLMODE", env.Name, "feature env must not override the Secret's PGSSLMODE")
 	}
 	assert.Error(t, fakeClient.Get(context.Background(), types.NamespacedName{
-		Name: ai.Name + "-agentruntime-deployment", Namespace: ai.Namespace,
+		Name: DeploymentName(ai.Name), Namespace: ai.Namespace,
 	}, &appsv1.Deployment{}))
 	job.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
 	require.NoError(t, fakeClient.Status().Update(context.Background(), job))
@@ -126,7 +126,7 @@ func TestAgentRuntimeFactoryHandler_ReconcilesLifecycle(t *testing.T) {
 		case *corev1.ConfigMap:
 			key.Name = ai.Name + "-agentruntime-config"
 		case *appsv1.Deployment:
-			key.Name = ai.Name + "-agentruntime-deployment"
+			key.Name = DeploymentName(ai.Name)
 		case *corev1.Service:
 			key.Name = agentRuntimeServiceName(ai.Name)
 		case *autoscalingv2.HorizontalPodAutoscaler:
@@ -213,11 +213,11 @@ func TestAgentRuntimeReconciler_BuildsDeploymentServiceAndHPA(t *testing.T) {
 	_, err := reconciler.reconcileDeployment(context.Background(), ai)
 	require.NoError(t, err)
 	require.NoError(t, reconciler.reconcileService(context.Background(), ai))
-	require.NoError(t, reconciler.reconcileHPA(context.Background(), ai))
+	require.NoError(t, reconciler.reconcileHPA(context.Background(), ai, DeploymentName(ai.Name)))
 
 	deployment := &appsv1.Deployment{}
 	require.NoError(t, fakeClient.Get(context.Background(),
-		types.NamespacedName{Name: "stack-agentruntime-mltk-agentruntime-deployment", Namespace: "default"}, deployment))
+		types.NamespacedName{Name: DeploymentName(ai.Name), Namespace: "default"}, deployment))
 	require.Equal(t, ptr(int32(1)), deployment.Spec.Replicas)
 	require.Len(t, deployment.Spec.Template.Spec.InitContainers, 1)
 	assert.Equal(t, "fetch-provider-wheel", deployment.Spec.Template.Spec.InitContainers[0].Name)
@@ -252,7 +252,7 @@ func TestAgentRuntimeReconciler_BuildsDeploymentServiceAndHPA(t *testing.T) {
 	require.NotNil(t, hpa.Spec.MinReplicas)
 	assert.Equal(t, int32(1), *hpa.Spec.MinReplicas)
 	assert.Equal(t, int32(4), hpa.Spec.MaxReplicas)
-	assert.Equal(t, "stack-agentruntime-mltk-agentruntime-deployment", hpa.Spec.ScaleTargetRef.Name)
+	assert.Equal(t, DeploymentName(ai.Name), hpa.Spec.ScaleTargetRef.Name)
 	require.Len(t, hpa.Spec.Metrics, 1)
 	require.NotNil(t, hpa.Spec.Metrics[0].Resource)
 	require.NotNil(t, hpa.Spec.Metrics[0].Resource.Target.AverageUtilization)
@@ -398,7 +398,7 @@ func TestAgentRuntimeReconciler_DefaultsOmittedHPAFields(t *testing.T) {
 		Recorder: record.NewFakeRecorder(10),
 	}
 
-	require.NoError(t, reconciler.reconcileHPA(context.Background(), ai))
+	require.NoError(t, reconciler.reconcileHPA(context.Background(), ai, DeploymentName(ai.Name)))
 
 	hpa := &autoscalingv2.HorizontalPodAutoscaler{}
 	require.NoError(t, fakeClient.Get(context.Background(),
@@ -465,7 +465,7 @@ func TestAgentRuntimeReconciler_BoundsSelectorsForLongAIServiceName(t *testing.T
 
 	deployment := &appsv1.Deployment{}
 	require.NoError(t, fakeClient.Get(context.Background(),
-		types.NamespacedName{Name: longName + "-agentruntime-deployment", Namespace: "default"}, deployment))
+		types.NamespacedName{Name: DeploymentName(longName), Namespace: "default"}, deployment))
 	selectorLabels := deployment.Spec.Selector.MatchLabels
 	require.LessOrEqual(t, len(selectorLabels["app"]), maxDNSLabelLength)
 	require.LessOrEqual(t, len(selectorLabels["component"]), maxDNSLabelLength)

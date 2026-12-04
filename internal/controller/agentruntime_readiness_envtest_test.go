@@ -53,7 +53,7 @@ func verifyRuntimeReadinessWithControllers(ai *aiv1.AIService, platform *aiv1.AI
 	Eventually(func() metav1.ConditionStatus { return ready(platform) }, 5*time.Second, 50*time.Millisecond).Should(Equal(metav1.ConditionFalse))
 	dep := &appsv1.Deployment{}
 	Eventually(func() error {
-		return k8sClient.Get(ctx, client.ObjectKey{Namespace: ai.Namespace, Name: ai.Name + "-agentruntime-deployment"}, dep)
+		return k8sClient.Get(ctx, client.ObjectKey{Namespace: ai.Namespace, Name: agentruntime.DeploymentName(ai.Name)}, dep)
 	}, 5*time.Second, 50*time.Millisecond).Should(Succeed())
 	DeferCleanup(func() { _ = k8sClient.Delete(ctx, dep) })
 	rs := &appsv1.ReplicaSet{ObjectMeta: metav1.ObjectMeta{Name: ai.Name + "-rs", Namespace: ai.Namespace, Labels: dep.Spec.Template.Labels}, Spec: appsv1.ReplicaSetSpec{Replicas: int32Ptr(1), Selector: dep.Spec.Selector.DeepCopy(), Template: *dep.Spec.Template.DeepCopy()}}

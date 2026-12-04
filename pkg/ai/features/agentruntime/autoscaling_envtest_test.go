@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	aiv1 "github.com/splunk/splunk-ai-operator/api/v1"
@@ -15,6 +16,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -48,7 +50,7 @@ func TestAgentRuntimeReconcilePreservesHPAScale(t *testing.T) {
 	r := &AgentRuntimeReconciler{Client: client.WithFieldOwner(c, "runtime-test"), Scheme: scheme, Recorder: record.NewFakeRecorder(100)}
 	ctx := context.Background()
 	ai := &aiv1.AIService{
-		ObjectMeta: metav1.ObjectMeta{Name: "hpa-runtime", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: strings.Repeat("a", validation.DNS1123LabelMaxLength), Namespace: "default"},
 		Spec: aiv1.AIServiceSpec{
 			Feature:               aiv1.FeatureSpec{Name: "agentruntime", Provider: "mltk", NetworkPolicy: testNetworkPolicy()},
 			AIPlatformUrl:         "http://ray.default.svc:8000",
@@ -91,7 +93,15 @@ func TestAgentRuntimeReconcilePreservesHPAScale(t *testing.T) {
 	finishSchema()
 
 	dep := &appsv1.Deployment{}
-	depKey := client.ObjectKey{Namespace: ai.Namespace, Name: ai.Name + "-agentruntime-deployment"}
+	depKey := client.ObjectKey{Namespace: ai.Namespace, Name: DeploymentName(ai.Name)}
+	// Exercise the real API server's name generator with the longest hash.
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ai.Namespace, GenerateName: depKey.Name + "-1234567890-"},
+		Spec:       corev1.PodSpec{Containers: []corev1.Container{{Name: "name-check", Image: "example.invalid/name-check:test"}}},
+	}
+	require.NoError(t, c.Create(ctx, pod))
+	require.True(t, strings.HasPrefix(pod.Name, pod.GenerateName))
+	require.Len(t, pod.Name, len(pod.GenerateName)+5)
 	assertScale := func(want int32) {
 		t.Helper()
 		require.NoError(t, c.Get(ctx, depKey, dep))
