@@ -14,6 +14,16 @@ Configure the approved Splunk JWT issuer and set `spec.splunkConfiguration.caCer
 
 In the k0s install configuration, use `splunk.caCertRef.name` and, when applicable, `splunk.aitkSlimOrigin`. The installer renders both fields into the AIPlatform. The Secret must exist in the workload namespace before the operator can make an explicitly profiled SLIM-to-Runtime route available.
 
+For bundled Splunk, the issuer is `https://splunk-<standalone-name>-standalone-service:8089`.
+Configure Splunk's management listener with a certificate whose DNS subject
+alternative name includes that exact Service hostname. Use a certificate chain
+that Splunk's internal services trust and place the issuing CA bundle in the
+Secret referenced by `splunk.caCertRef.name`. The stock management certificate
+lacks the Service hostname. Before applying the AIPlatform for a managed
+SLIM-to-Runtime route, the k0s installer uses the configured CA to verify HTTPS
+and checks that the signing-key endpoint returns HTTP 200. If the check fails, correct the
+management certificate or CA reference before rerunning the installer.
+
 ## Check an unavailable route
 
 If `AgentRouteAvailable` is absent, is `False`, or refers to an earlier generation, check the condition reason and the AgentRuntime and SLIM AIService statuses. An empty `aitkEndpoint` means no route has been published. If the Runtime becomes unready after publication, the URL may still be present while the condition reports the route unavailable. Treat the condition as the source of availability. The operator leaves the Splunk setting under the Splunk administrator's control, so a previously saved URL may still appear in AI Toolkit during an outage. If the working SLIM address changes, save the newly published URL once its condition is current and available.
