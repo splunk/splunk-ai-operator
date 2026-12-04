@@ -7237,6 +7237,81 @@ internal_splunk_pod_name() {
   printf 'splunk-%s-standalone-0' "${AI_STANDALONE_NAME}"
 }
 
+# Exercise the same HTTPS issuer and signing-key path as SLIM. Load only the
+# configured CA bundle so system trust cannot mask a missing issuer CA.
+_check_bundled_splunk_issuer() {
+  local pod_name="$1" issuer="$2" ca_base64="$3"
+  printf '%s' "${ca_base64}" | base64 --decode | \
+    kubectl -n "${AI_NS}" exec -i "${pod_name}" -- python3 -c '
+import http.client
+import ssl
+import sys
+from urllib.parse import urlsplit
+
+issuer = urlsplit(sys.argv[1])
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+context.hostname_checks_common_name = False
+try:
+    context.load_verify_locations(cadata=sys.stdin.read())
+except (ssl.SSLError, ValueError):
+    print("invalid-ca-bundle")
+    sys.exit(1)
+
+connection = http.client.HTTPSConnection(issuer.hostname, issuer.port, timeout=10, context=context)
+try:
+    connection.request("GET", "/services/authorization/tokens-keys?output_mode=json")
+    status = connection.getresponse().status
+    print("http-" + str(status))
+    sys.exit(0 if status == 200 else 1)
+except ssl.SSLCertVerificationError:
+    print("certificate-verification-failed")
+    sys.exit(1)
+except (OSError, http.client.HTTPException):
+    print("issuer-unreachable")
+    sys.exit(1)
+finally:
+    connection.close()
+' "${issuer}" 2>/dev/null
+}
+
+validate_bundled_splunk_issuer() {
+  [[ "${SPLUNK_MODE:-}" == "internal" ]] || return 0
+  case "${AI_PLATFORM_PROFILE:-}" in
+    cpuOnly|fullfeature) ;;
+    *) return 0 ;;
+  esac
+  k0s_agentruntime_feature_enabled && k0s_slim_feature_enabled || return 0
+
+  local ca_name ca_bundle issuer outcome
+  issuer="$(internal_splunk_management_url)"
+  if ! ca_name=$(yq eval '.splunk.caCertRef.name // ""' "${CONFIG_FILE}" 2>/dev/null) ||
+     [[ -z "${ca_name}" ]]; then
+    err "Bundled Splunk issuer ${issuer} requires splunk.caCertRef.name and a management certificate naming the issuer host."
+    return 1
+  fi
+  if ! ca_bundle=$(kubectl -n "${AI_NS}" get secret "${ca_name}" -o 'jsonpath={.data.ca\.crt}' 2>/dev/null) ||
+     [[ -z "${ca_bundle}" ]]; then
+    err "Cannot read ca.crt from the bundled Splunk issuer CA Secret ${AI_NS}/${ca_name}. Check Secret contents and permissions."
+    return 1
+  fi
+
+  if ! outcome=$(_check_bundled_splunk_issuer "$(internal_splunk_pod_name)" "${issuer}" "${ca_bundle}"); then
+    case "${outcome}" in
+      certificate-verification-failed)
+        err "Bundled Splunk issuer ${issuer} failed certificate verification. Check that the management certificate SAN includes the issuer host and its chain matches splunk.caCertRef."
+        ;;
+      invalid-ca-bundle)
+        err "Bundled Splunk issuer CA Secret ${AI_NS}/${ca_name} must contain a PEM CA bundle in ca.crt."
+        ;;
+      *)
+        err "Could not retrieve signing keys over verified HTTPS from bundled Splunk issuer ${issuer}. Check the management Service and its token-key endpoint."
+        ;;
+    esac
+    return 1
+  fi
+  log "Verified bundled Splunk issuer HTTPS and signing-key reachability at ${issuer}."
+}
+
 # Read one effective setting from btool's global [http] stanza. btool has
 # already merged every inputs.conf layer, so exactly one value is expected.
 # Ambiguous or missing values are rejected instead of guessing a HEC protocol.
@@ -7967,6 +8042,8 @@ install_ai_platform_cr() {
     err "${slim_route_yaml}"
     return 1
   fi
+
+  validate_bundled_splunk_issuer || return 1
 
   # Required credentials must be valid before cleanup or AIPlatform application
   # can start schema/runtime reconciliation. Reference-only entries are untouched.
