@@ -41,7 +41,7 @@ func newReadinessFixture(t *testing.T) *readinessFixture {
 	t.Helper()
 	ai := &aiv1.AIService{ObjectMeta: metav1.ObjectMeta{Name: "runtime", Namespace: "default", UID: "ai-uid", Generation: 3}, Spec: aiv1.AIServiceSpec{Feature: aiv1.FeatureSpec{Name: "agentruntime", Provider: "mltk"}, Replicas: 2}}
 	setRuntimeCondition(ai, schemaReady, metav1.ConditionTrue, "Succeeded", "schema inputs applied")
-	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: ai.Name + "-agentruntime-deployment", Namespace: ai.Namespace, UID: "dep-uid", Generation: 4}, Spec: appsv1.DeploymentSpec{
+	dep := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: DeploymentName(ai.Name), Namespace: ai.Namespace, UID: "dep-uid", Generation: 4}, Spec: appsv1.DeploymentSpec{
 		Replicas: ptr(int32(2)), Selector: &metav1.LabelSelector{MatchLabels: agentRuntimeSelectorLabels(ai)},
 		Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: agentRuntimeSelectorLabels(ai)}, Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: ai.Name, Image: "runtime:test", ReadinessProbe: httpProbe("/health", 8080)}}}},
 	}, Status: appsv1.DeploymentStatus{ObservedGeneration: 4, Replicas: 2, UpdatedReplicas: 2, ReadyReplicas: 2, AvailableReplicas: 2}}
@@ -230,7 +230,7 @@ func installHealthyRuntime(t *testing.T, r *AgentRuntimeReconciler, ai *aiv1.AIS
 	t.Helper()
 	ctx := context.Background()
 	dep := &appsv1.Deployment{}
-	require.NoError(t, r.Get(ctx, client.ObjectKey{Namespace: ai.Namespace, Name: ai.Name + "-agentruntime-deployment"}, dep))
+	require.NoError(t, r.Get(ctx, client.ObjectKey{Namespace: ai.Namespace, Name: DeploymentName(ai.Name)}, dep))
 	// Fake clients do not allocate resource UIDs or Service addresses.
 	dep.UID = "healthy-deployment"
 	require.NoError(t, r.Update(ctx, dep))
@@ -346,7 +346,7 @@ func TestRuntimeDeploymentPreservesControllerRevisionWithoutTemplateChurn(t *tes
 	require.NoError(t, r.Status().Update(ctx, job))
 	require.NoError(t, r.Reconcile(ctx, ai))
 	dep := &appsv1.Deployment{}
-	key := client.ObjectKey{Namespace: ai.Namespace, Name: ai.Name + "-agentruntime-deployment"}
+	key := client.ObjectKey{Namespace: ai.Namespace, Name: DeploymentName(ai.Name)}
 	require.NoError(t, r.Get(ctx, key, dep))
 	dep.Annotations[deploymentRevisionAnnotation] = "3"
 	require.NoError(t, r.Update(ctx, dep))

@@ -48,13 +48,19 @@ Secrets, model artifacts, and shared AI Tier infrastructure remain." Evidence:
 | cert-manager Certificate | `<svc>-agentruntime-cert` | `mtls.enabled` with `termination: operator` |
 | TLS Secret | `<svc>-tls` | with the Certificate, when `mtls.secretName` is unset. cert-manager writes it; the operator then adds an owner reference |
 | Schema Job (and its Pods) | `<svc>-schema-<input hash>` | always; a finished Job also expires through its 24 hour TTL |
-| Deployment (and its ReplicaSets and Pods) | `<svc>-agentruntime-deployment` | after schema success |
+| Deployment (and its ReplicaSets and Pods) | `<svc>-agentruntime-deployment`, with a shortened and hashed prefix when needed | after schema success |
 | Service | `<svc>-svc` | after schema success |
 | HorizontalPodAutoscaler | `<svc>-agentruntime-hpa` | after schema success |
 | ServiceMonitor | `<svc>-agentruntime-metrics` | metrics are enabled with an approved scraper and `networkPolicy.metricsDisabled` is unset or false |
 | PodDisruptionBudget | `<svc>-agentruntime-pdb` | after schema success |
 | NetworkPolicy | `<svc>-network`, `<svc>-schema-network` | for every AgentRuntime service, before schema setup |
 | Temporary NetworkPolicy | `<svc>-schema-network-legacy` or an ownership-conflict guard | while migrating unfinished legacy schema Jobs or resolving a policy-name conflict |
+
+New Deployment names reserve space for Kubernetes to append the ReplicaSet hash
+and Pod suffix. An existing Deployment with the original longer name keeps its
+identity on upgrade, and its HPA and availability metrics still use that Deployment.
+An older operator looks up the original name, so downgrading after a shortened
+Deployment has been created requires handling that workload's identity separately.
 
 The TLS Secret is recognised by the `cert-manager.io/certificate-name` annotation that
 cert-manager writes. A Secret you created yourself under the generated name `<svc>-tls`
