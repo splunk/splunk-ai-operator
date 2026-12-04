@@ -322,8 +322,8 @@ func TestAgentRuntimeMetricsOptOutRemovesOnlyOwnedMonitor(t *testing.T) {
 	config.Metrics = nil
 	require.ErrorContains(t, r.reconcileNetworkPolicies(ctx, ai), "must select an approved scraper")
 	config.MetricsDisabled = true
+	// Cleanup must already be complete here, before schema and rollout stages.
 	require.NoError(t, r.reconcileNetworkPolicies(ctx, ai))
-	require.NoError(t, r.reconcileServiceMonitor(ctx, ai))
 	require.True(t, apierrors.IsNotFound(c.Get(ctx, monitorKey, monitor)))
 	policy := &networkingv1.NetworkPolicy{}
 	require.NoError(t, c.Get(ctx, client.ObjectKey{Namespace: ai.Namespace, Name: dnsLabelName(ai.Name, runtimePolicySuffix)}, policy))
@@ -333,7 +333,7 @@ func TestAgentRuntimeMetricsOptOutRemovesOnlyOwnedMonitor(t *testing.T) {
 
 	foreign := &monitoringv1.ServiceMonitor{ObjectMeta: metav1.ObjectMeta{Name: monitorKey.Name, Namespace: monitorKey.Namespace}}
 	require.NoError(t, c.Create(ctx, foreign))
-	require.NoError(t, r.reconcileServiceMonitor(ctx, ai))
+	require.NoError(t, r.reconcileNetworkPolicies(ctx, ai))
 	require.NoError(t, c.Get(ctx, monitorKey, monitor))
 	require.Equal(t, foreign.ResourceVersion, monitor.ResourceVersion)
 }
