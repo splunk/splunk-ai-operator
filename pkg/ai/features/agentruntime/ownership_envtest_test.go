@@ -209,7 +209,7 @@ func inventory(ai *aiv1.AIService, schemaJob string, extra ...string) []string {
 		"*v1.ConfigMap/" + ai.Name + "-agentruntime-config",
 		"*v1.Certificate/" + ai.Name + "-agentruntime-cert",
 		"*v1.Job/" + schemaJob,
-		"*v1.Deployment/" + ai.Name + "-agentruntime-deployment",
+		"*v1.Deployment/" + DeploymentName(ai.Name),
 		"*v1.Service/" + agentRuntimeServiceName(ai.Name),
 		"*v2.HorizontalPodAutoscaler/" + ai.Name + "-agentruntime-hpa",
 		"*v1.ServiceMonitor/" + ai.Name + "-agentruntime-metrics",
@@ -316,7 +316,7 @@ func TestOwnership(t *testing.T) {
 					Spec: certmanagerv1.CertificateSpec{SecretName: "customer-tls", IssuerRef: cmmeta.ObjectReference{Name: "customer-issuer"}}}
 			}},
 			{"Deployment", "AgentRuntimeDeployment", func(n string) client.Object {
-				return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: n + "-agentruntime-deployment", Namespace: "default"},
+				return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: DeploymentName(n), Namespace: "default"},
 					Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels}, Template: podTemplate}}
 			}},
 			{"Service", "AgentRuntimeService", func(n string) client.Object {

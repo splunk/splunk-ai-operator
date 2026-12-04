@@ -172,7 +172,9 @@ func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.
 		}},
 		{"AgentRuntimeDisruptionBudget", r.reconcileDisruptionBudget},
 		{"AgentRuntimeService", r.reconcileService},
-		{"AgentRuntimeHPA", r.reconcileHPA},
+		{"AgentRuntimeHPA", func(ctx context.Context, ai *aiv1.AIService) error {
+			return r.reconcileHPA(ctx, ai, reconciledDeployment.Name)
+		}},
 		{"ServiceMonitor", r.reconcileServiceMonitor},
 	}
 
@@ -813,6 +815,16 @@ func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *ai
 	if err != nil {
 		return nil, err
 	}
+	desiredName := DeploymentName(ai.Name)
+	name := desiredName
+	if desiredName != legacyRuntimeDeploymentName(ai.Name) {
+		existing, err := getRuntimeDeployment(ctx, r.Client, ai)
+		if err == nil {
+			name = existing.Name
+		} else if !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("find runtime Deployment: %w", err)
+		}
+	}
 
 	labels, annotations := labelsAndAnnotations(ai)
 	selectorLabels := agentRuntimeSelectorLabels(ai)
@@ -844,11 +856,16 @@ func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *ai
 
 	deployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      agentRuntimeDeploymentName(ai.Name),
+			Name:      name,
 			Namespace: ai.Namespace,
 		},
 	}
 	if _, err := controllerutil.CreateOrPatch(ctx, r.Client, deployment, func() error {
+		// A legacy name is only used to update an existing workload. If it
+		// disappears, the next reconcile will create the bounded name.
+		if name != desiredName && (deployment.ResourceVersion == "" || !deployment.DeletionTimestamp.IsZero()) {
+			return apierrors.NewConflict(appsv1.Resource("deployments"), name, errors.New("legacy runtime Deployment is being removed"))
+		}
 		if err := common.ClaimOrRefuse(ai, deployment, r.Scheme); err != nil {
 			return err
 		}
@@ -973,7 +990,7 @@ func runtimeServicePorts() []corev1.ServicePort {
 	}
 }
 
-func (r *AgentRuntimeReconciler) reconcileHPA(ctx context.Context, ai *aiv1.AIService) error {
+func (r *AgentRuntimeReconciler) reconcileHPA(ctx context.Context, ai *aiv1.AIService, deploymentName string) error {
 	hpa := &autoscalingv2.HorizontalPodAutoscaler{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      ai.Name + "-agentruntime-hpa",
@@ -989,7 +1006,7 @@ func (r *AgentRuntimeReconciler) reconcileHPA(ctx context.Context, ai *aiv1.AISe
 			ScaleTargetRef: autoscalingv2.CrossVersionObjectReference{
 				APIVersion: "apps/v1",
 				Kind:       "Deployment",
-				Name:       agentRuntimeDeploymentName(ai.Name),
+				Name:       deploymentName,
 			},
 			MinReplicas: &policy.MinReplicas,
 			MaxReplicas: policy.MaxReplicas,
@@ -1054,10 +1071,6 @@ func (r *AgentRuntimeReconciler) reconcileServiceMonitor(ctx context.Context, ai
 
 func agentRuntimeMonitorName(aiServiceName string) string {
 	return aiServiceName + "-agentruntime-metrics"
-}
-
-func agentRuntimeDeploymentName(aiServiceName string) string {
-	return aiServiceName + "-agentruntime-deployment"
 }
 
 func agentRuntimeWorkloadName(aiServiceName string) string {

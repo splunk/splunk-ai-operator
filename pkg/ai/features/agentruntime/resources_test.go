@@ -207,7 +207,7 @@ func TestRenderedDeployment_BudgetAndPlacementAreIdenticalForBothProfiles(t *tes
 		_, err := r.reconcileDeployment(context.Background(), ai)
 		require.NoError(t, err)
 		d := &appsv1.Deployment{}
-		require.NoError(t, c.Get(context.Background(), types.NamespacedName{Name: ai.Name + "-agentruntime-deployment", Namespace: ai.Namespace}, d))
+		require.NoError(t, c.Get(context.Background(), types.NamespacedName{Name: DeploymentName(ai.Name), Namespace: ai.Namespace}, d))
 		return d
 	}
 
@@ -251,7 +251,7 @@ func TestRenderedDeployment_SecondReconcileWritesNothing(t *testing.T) {
 		}
 		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(platformWith(profile, profile != aiv1.AIPlatformProfileCPUOnly), ai).Build()
 		r := &AgentRuntimeReconciler{Client: c, Scheme: scheme, Recorder: record.NewFakeRecorder(20)}
-		key := types.NamespacedName{Name: ai.Name + "-agentruntime-deployment", Namespace: ai.Namespace}
+		key := types.NamespacedName{Name: DeploymentName(ai.Name), Namespace: ai.Namespace}
 
 		pass := func() *appsv1.Deployment {
 			// Each pass starts from the stored AIService, as a real reconcile does.

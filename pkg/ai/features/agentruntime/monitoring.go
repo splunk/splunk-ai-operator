@@ -6,7 +6,6 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	aiv1 "github.com/splunk/splunk-ai-operator/api/v1"
-	appsv1 "k8s.io/api/apps/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -85,9 +84,8 @@ func (c *lifecycleCollector) collectService(ctx context.Context, ch chan<- prome
 
 	// Use the Deployment scale target because the HPA changes it independently
 	// of the AIService. Omit both counts while the new target is unobserved.
-	var deployment appsv1.Deployment
-	key := client.ObjectKey{Namespace: ai.Namespace, Name: agentRuntimeDeploymentName(ai.Name)}
-	if err := c.reader.Get(ctx, key, &deployment); err != nil || !metav1.IsControlledBy(&deployment, ai) ||
+	deployment, err := getRuntimeDeployment(ctx, c.reader, ai)
+	if err != nil || !metav1.IsControlledBy(deployment, ai) ||
 		!deployment.DeletionTimestamp.IsZero() || deployment.Spec.Replicas == nil ||
 		deployment.Status.ObservedGeneration < deployment.Generation {
 		return
