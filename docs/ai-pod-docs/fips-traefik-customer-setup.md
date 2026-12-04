@@ -44,7 +44,7 @@ HTTPS on pod port `8443` and private callback HTTP on port `8080`.
 1. Install the Traefik CRDs and deploy Traefik in `ai-platform` using the image
    approved for your environment. The reference profile used Traefik 3.6.14 on
    linux/amd64 and set `GODEBUG=fips140=only`. To log TLS connection setup
-   and close events, use `docker.io/splunk/traefik:v3.6.22` or later. See
+   and close events, use `docker.io/splunk/traefik:v3.6.22`. See
    [5. Log TLS connections](#5-log-tls-connections).
 2. Configure separate Traefik entrypoints: public HTTPS on `:8443` and private
    callback HTTP on `:8080`.
@@ -133,8 +133,8 @@ network reachability was not established by the reference validation.
 
 ## 5. Log TLS connections
 
-The `docker.io/splunk/traefik` image, version `v3.6.22` or later, can write one
-log event when a TLS connection is set up and one log event when it closes.
+The `docker.io/splunk/traefik:v3.6.22` image can write one log event when a
+TLS connection is set up and one log event when it closes.
 These events are off by default.
 
 | Event `side` | Connections in this setup |
