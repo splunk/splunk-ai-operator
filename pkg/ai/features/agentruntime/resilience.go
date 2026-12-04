@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	aiv1 "github.com/splunk/splunk-ai-operator/api/v1"
 	"github.com/splunk/splunk-ai-operator/pkg/ai/features/common"
 	batchv1 "k8s.io/api/batch/v1"
@@ -70,6 +71,7 @@ func (r *AgentRuntimeReconciler) reconcileNetworkPolicies(ctx context.Context, a
 		// A temporary API failure says nothing about the last applied allowlist.
 		return configErr
 	}
+	metricsDisabled := !ai.Spec.Metrics.Enabled || (config != nil && config.MetricsDisabled)
 	if configErr == nil {
 		dns := networkingv1.NetworkPolicyEgressRule{
 			To: []networkingv1.NetworkPolicyPeer{networkPeer(config.DNS)},
@@ -111,6 +113,10 @@ func (r *AgentRuntimeReconciler) reconcileNetworkPolicies(ctx context.Context, a
 		r.reconcilePolicyWithGuard(ctx, ai, runtimePolicySuffix, runtimeSpec),
 		r.reconcileLegacySchemaPolicy(ctx, ai, schemaSpec),
 	)
+	// Respect scrape opt-out before schema or rollout gates can halt reconciliation.
+	if metricsDisabled {
+		applyErr = errors.Join(applyErr, r.deleteOwnedObject(ctx, ai, &monitoringv1.ServiceMonitor{}, agentRuntimeMonitorName(ai.Name)))
+	}
 	if applyErr != nil {
 		return applyErr
 	}

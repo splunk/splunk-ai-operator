@@ -62,7 +62,7 @@ func TestCheckpointSecretFailureAndCorrection(t *testing.T) {
 			require.NoError(t, r.Status().Update(ctx, job))
 			require.NoError(t, r.Reconcile(ctx, ai))
 			dep := &appsv1.Deployment{}
-			require.NoError(t, r.Get(ctx, client.ObjectKey{Name: ai.Name + "-agentruntime-deployment", Namespace: ai.Namespace}, dep))
+			require.NoError(t, r.Get(ctx, client.ObjectKey{Name: DeploymentName(ai.Name), Namespace: ai.Namespace}, dep))
 			for _, container := range []corev1.Container{job.Spec.Template.Spec.Containers[0], dep.Spec.Template.Spec.Containers[0]} {
 				require.Len(t, container.EnvFrom, 1)
 				assert.Equal(t, "checkpoint", container.EnvFrom[0].SecretRef.Name)

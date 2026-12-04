@@ -171,7 +171,7 @@ func renderWithPlatformURL(m *Manifest, profile string, matrix *Matrix, platform
 		switch kind {
 		case "runtimeDeployment":
 			object = &appsv1.Deployment{}
-			name = runtimeService.Name + "-agentruntime-deployment"
+			name = agentruntime.DeploymentName(runtimeService.Name)
 		case "runtimeService":
 			object = &corev1.Service{}
 			name = runtimeService.Name + "-svc"

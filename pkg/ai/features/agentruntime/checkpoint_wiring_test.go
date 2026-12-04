@@ -37,7 +37,7 @@ func TestCheckpointWiringSurvivesPodReplacement(t *testing.T) {
 			assertConditionTrue(t, ai.Status.Conditions, "Ready")
 
 			dep := &appsv1.Deployment{}
-			depKey := client.ObjectKey{Namespace: ai.Namespace, Name: ai.Name + "-agentruntime-deployment"}
+			depKey := client.ObjectKey{Namespace: ai.Namespace, Name: DeploymentName(ai.Name)}
 			require.NoError(t, r.Get(ctx, depKey, dep))
 			pod := &corev1.Pod{}
 			require.NoError(t, r.Get(ctx, client.ObjectKey{Namespace: ai.Namespace, Name: ai.Name + "-pod"}, pod))
