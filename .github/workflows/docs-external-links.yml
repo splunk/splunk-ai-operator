@@ -1,0 +1,39 @@
+# Weekly check of external links on the docs site (help.splunk.com, Splunkbase, GitHub anchors).
+# Opens an issue instead of failing a build, because external sites change without notice.
+name: Docs external links
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  lychee:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: lychee
+        uses: lycheeverse/lychee-action@v2
+        with:
+          args: >-
+            --no-progress
+            --include-fragments
+            --exclude-path docs/ai-tier-docs
+            --exclude-path docs/ai-pod-docs
+            --exclude-path docs/splunk-ai-operator-docs
+            --exclude-path docs/_tools
+            './docs/**/*.md'
+          fail: false
+
+      - name: Open an issue for broken links
+        if: steps.lychee.outputs.exit_code != 0
+        uses: peter-evans/create-issue-from-file@v5
+        with:
+          title: "Docs: broken external links"
+          content-filepath: ./lychee/out.md
+          labels: documentation

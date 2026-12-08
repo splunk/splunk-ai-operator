@@ -1,0 +1,10 @@
+source "https://rubygems.org"
+
+# Same toolchain as GitHub Pages and the Splunk Operator for Kubernetes docs site.
+gem "github-pages", group: :jekyll_plugins
+
+group :test do
+  gem "html-proofer", "~> 5.0"   # link check on the built site in CI
+end
+
+gem "webrick"   # needed for `bundle exec jekyll serve` on Ruby 3+
