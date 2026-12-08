@@ -316,21 +316,21 @@ storage:
 images:
   registry: "registry.corp.com"
   operator:
-    image: "registry.corp.com/splunk/splunk-ai-operator:v1.0"
+    image: "registry.corp.com/splunk/splunk-ai-operator:v1.0.1"
   splunk:
     image: "registry.corp.com/splunk/splunk:10.2-rhel9"
     operatorImage: "docker.io/splunk/splunk-operator:3.0.0"
   ray:
-    headImage: "registry.corp.com/splunk/ai-tier-ray-head:v1.0"
-    workerImage: "registry.corp.com/splunk/ai-tier-ray-worker:v1.0"
+    headImage: "registry.corp.com/splunk/ai-tier-ray-head:v1.0.1"
+    workerImage: "registry.corp.com/splunk/ai-tier-ray-worker:v1.0.1"
   weaviate:
     image: "docker.io/semitechnologies/weaviate:stable-v1.28-007846a"
   saia:
-    apiImage: "registry.corp.com/splunk/ai-tier-saia-api:v1.0"
-    apiV2Image: "registry.corp.com/splunk/ai-tier-saia-api-v2:v1.0"
-    dataLoaderImage: "registry.corp.com/splunk/ai-tier-saia-data-loader:v1.0"
+    apiImage: "registry.corp.com/splunk/ai-tier-saia-api:v1.0.1"
+    apiV2Image: "registry.corp.com/splunk/ai-tier-saia-api-v2:v1.0.1"
+    dataLoaderImage: "registry.corp.com/splunk/ai-tier-saia-data-loader:v1.0.1"
   slim:
-    apiImage: "registry.corp.com/splunk/ai-tier-slim-service:v1.0"
+    apiImage: "registry.corp.com/splunk/ai-tier-slim-service:v1.0.1"
   nginx:
     image: "registry.corp.com/library/nginx:1.27-alpine"
   fluentBit:
@@ -496,7 +496,7 @@ unchanged. For a private registry or air-gapped installation, mirror the images
 and replace the corresponding fields with the mirrored paths; setting only
 `images.registry` does not rewrite a fully qualified Docker Hub reference.
 
-> The SAIA & SLIM `v1.0` defaults are mutable and workloads use `imagePullPolicy:
+> The SAIA & SLIM `v1.0.1` defaults are mutable and workloads use `imagePullPolicy:
 > IfNotPresent`. Re-running the installer with the same tag may reuse a cached
 > image; use a new immutable tag or digest for a controlled image refresh.
 
@@ -504,16 +504,16 @@ and replace the corresponding fields with the mirrored paths; setting only
 |-------|----------|---------|-------------|
 | `images.registry` | No | `""` | Registry hostname (and optional port) used to prefix short image paths, e.g. `registry.internal:5000` or `123456789.dkr.ecr.us-east-2.amazonaws.com` |
 | `images.registryInsecure` | No | `true` | Enables HTTP pulls from `images.registry`. Set it to `false` for ECR, Docker Hub, Harbor, or any HTTPS registry. When `true`, the installer configures containerd on every node to allow HTTP pulls from `images.registry` — see [Insecure Registry Support](#insecure-registry-support-containerd-v2). |
-| `images.operator.image` | **Yes** | `docker.io/splunk/splunk-ai-operator:v1.0` | Splunk AI Operator image |
+| `images.operator.image` | **Yes** | `docker.io/splunk/splunk-ai-operator:v1.0.1` | Splunk AI Operator image |
 | `images.splunk.image` | **Yes** | — | Splunk Enterprise image |
 | `images.splunk.operatorImage` | No | `docker.io/splunk/splunk-operator:3.0.0` | Splunk Operator image |
-| `images.ray.headImage` | **Yes** | `docker.io/splunk/ai-tier-ray-head:v1.0` | Ray head node image |
-| `images.ray.workerImage` | **Yes** | `docker.io/splunk/ai-tier-ray-worker:v1.0` | Ray GPU worker image |
+| `images.ray.headImage` | **Yes** | `docker.io/splunk/ai-tier-ray-head:v1.0.1` | Ray head node image |
+| `images.ray.workerImage` | **Yes** | `docker.io/splunk/ai-tier-ray-worker:v1.0.1` | Ray GPU worker image |
 | `images.weaviate.image` | **Yes** | — | Weaviate vector DB image |
-| `images.saia.apiImage` | **Yes** | `docker.io/splunk/ai-tier-saia-api:v1.0` | SAIA API v1 image |
-| `images.saia.apiV2Image` | **Yes** | `docker.io/splunk/ai-tier-saia-api-v2:v1.0` | SAIA API v2 image |
-| `images.saia.dataLoaderImage` | **Yes** | `docker.io/splunk/ai-tier-saia-data-loader:v1.0` | SAIA data loader / post-install hook image |
-| `images.slim.apiImage` | **Yes** | `docker.io/splunk/ai-tier-slim-service:v1.0` | SLIM API image (required when the `slim` feature is enabled) |
+| `images.saia.apiImage` | **Yes** | `docker.io/splunk/ai-tier-saia-api:v1.0.1` | SAIA API v1 image |
+| `images.saia.apiV2Image` | **Yes** | `docker.io/splunk/ai-tier-saia-api-v2:v1.0.1` | SAIA API v2 image |
+| `images.saia.dataLoaderImage` | **Yes** | `docker.io/splunk/ai-tier-saia-data-loader:v1.0.1` | SAIA data loader / post-install hook image |
+| `images.slim.apiImage` | **Yes** | `docker.io/splunk/ai-tier-slim-service:v1.0.1` | SLIM API image (required when the `slim` feature is enabled) |
 | `images.nginx.image` | No | `docker.io/library/nginx:1.27-alpine` | Nginx reverse proxy for SAIA v1/v2 routing |
 | `images.fluentBit.image` | No | `fluent/fluent-bit:1.9.6` | Fluent Bit log forwarder |
 | `images.otelCollector.image` | No | `otel/opentelemetry-collector-contrib:0.122.1` | OpenTelemetry Collector |
@@ -1464,7 +1464,7 @@ docker push "${INTERNAL_REGISTRY}/${RELATIVE_IMAGE}"
 images:
   registry: "registry.airgap.local"
   operator:
-    image: "registry.airgap.local/splunk/splunk-ai-operator:v1.0"
+    image: "registry.airgap.local/splunk/splunk-ai-operator:v1.0.1"
   # ... all other image fields pointing at your internal registry
 
 imagePullSecrets:
@@ -1844,10 +1844,10 @@ combinations are not qualified by this guide.
 |---|---|
 | Splunk AI Assistant app | 2.3.0 |
 | Splunk Enterprise | 10.2 |
-| Splunk AI Tier / Splunk AI Operator | v1.0 |
-| SAIA services | v1.0 |
+| Splunk AI Tier / Splunk AI Operator | v1.0.1 |
+| SAIA services | v1.0.1 |
 | Splunk AI Toolkit | 6.1.0 |
-| SLIM service | v1.0 |
+| SLIM service | v1.0.1 |
 
 The bundled deployment uses `docker.io/splunk/splunk:10.2-rhel9`.
 
