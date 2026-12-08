@@ -1603,15 +1603,15 @@ docker.io/splunk/splunk:10.2-rhel9
 docker.io/splunk/splunk-operator:3.0.0
 
 # ── Ray ─────────────────────────────────────────────────────────────────────
-docker.io/splunk/ai-tier-ray-head:v1.0
-docker.io/splunk/ai-tier-ray-worker:v1.0
+docker.io/splunk/ai-tier-ray-head:v1.0.1
+docker.io/splunk/ai-tier-ray-worker:v1.0.1
 
 # ── Splunk AI tier ──────────────────────────────────────────────────────
-docker.io/splunk/splunk-ai-operator:v1.0
-docker.io/splunk/ai-tier-saia-api:v1.0
-docker.io/splunk/ai-tier-saia-api-v2:v1.0
-docker.io/splunk/ai-tier-saia-data-loader:v1.0
-docker.io/splunk/ai-tier-slim-service:v1.0
+docker.io/splunk/splunk-ai-operator:v1.0.1
+docker.io/splunk/ai-tier-saia-api:v1.0.1
+docker.io/splunk/ai-tier-saia-api-v2:v1.0.1
+docker.io/splunk/ai-tier-saia-data-loader:v1.0.1
+docker.io/splunk/ai-tier-slim-service:v1.0.1
 
 # ── Weaviate ─────────────────────────────────────────────────────────────────
 docker.io/semitechnologies/weaviate:stable-v1.28-007846a
