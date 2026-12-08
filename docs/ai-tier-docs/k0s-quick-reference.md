@@ -428,7 +428,7 @@ strategy; it is separate from object-storage capacity.
 #### Air-Gapped Step 4: Mirror Application Images
 
 Run one of the following methods from the installer machine. The commands use
-release `v1.0` images and the configured supporting-image tags. Replace
+release `v1.0.1` images and the configured supporting-image tags. Replace
 `registry.example.com` with the same private registry set above.
 
 <details>
@@ -438,13 +438,13 @@ release `v1.0` images and the configured supporting-image tags. Replace
 REGISTRY="registry.example.com" # Must match images.registry in the config
 
 for image in \
-  docker.io/splunk/ai-tier-saia-data-loader:v1.0 \
-  docker.io/splunk/ai-tier-saia-api-v2:v1.0 \
-  docker.io/splunk/ai-tier-saia-api:v1.0 \
-  docker.io/splunk/ai-tier-ray-head:v1.0 \
-  docker.io/splunk/ai-tier-ray-worker:v1.0 \
-  docker.io/splunk/splunk-ai-operator:v1.0 \
-  docker.io/splunk/ai-tier-slim-service:v1.0 \
+  docker.io/splunk/ai-tier-saia-data-loader:v1.0.1 \
+  docker.io/splunk/ai-tier-saia-api-v2:v1.0.1 \
+  docker.io/splunk/ai-tier-saia-api:v1.0.1 \
+  docker.io/splunk/ai-tier-ray-head:v1.0.1 \
+  docker.io/splunk/ai-tier-ray-worker:v1.0.1 \
+  docker.io/splunk/splunk-ai-operator:v1.0.1 \
+  docker.io/splunk/ai-tier-slim-service:v1.0.1 \
   docker.io/splunk/splunk:10.2-rhel9 \
   docker.io/splunk/splunk-operator:3.0.0 \
   docker.io/semitechnologies/weaviate:stable-v1.28-007846a \
@@ -465,13 +465,13 @@ done
 REGISTRY="registry.example.com" # Must match images.registry in the config
 
 for image in \
-  docker.io/splunk/ai-tier-saia-data-loader:v1.0 \
-  docker.io/splunk/ai-tier-saia-api-v2:v1.0 \
-  docker.io/splunk/ai-tier-saia-api:v1.0 \
-  docker.io/splunk/ai-tier-ray-head:v1.0 \
-  docker.io/splunk/ai-tier-ray-worker:v1.0 \
-  docker.io/splunk/splunk-ai-operator:v1.0 \
-  docker.io/splunk/ai-tier-slim-service:v1.0 \
+  docker.io/splunk/ai-tier-saia-data-loader:v1.0.1 \
+  docker.io/splunk/ai-tier-saia-api-v2:v1.0.1 \
+  docker.io/splunk/ai-tier-saia-api:v1.0.1 \
+  docker.io/splunk/ai-tier-ray-head:v1.0.1 \
+  docker.io/splunk/ai-tier-ray-worker:v1.0.1 \
+  docker.io/splunk/splunk-ai-operator:v1.0.1 \
+  docker.io/splunk/ai-tier-slim-service:v1.0.1 \
   docker.io/splunk/splunk:10.2-rhel9 \
   docker.io/splunk/splunk-operator:3.0.0 \
   docker.io/semitechnologies/weaviate:stable-v1.28-007846a \
