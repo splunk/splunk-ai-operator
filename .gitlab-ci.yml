@@ -18,7 +18,8 @@ sign-dockerhub:
       asset="https://github.com/splunk/splunk-ai-operator/releases/download/$CI_COMMIT_TAG/dockerhub-image.json"
       echo "Waiting for the published release digest for $image"
       attempt=1
-      until curl --fail --silent --location --connect-timeout 10 --max-time 20 "$asset" -o dockerhub-image.json; do
+      until curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+        --connect-timeout 10 --max-time 20 "$asset" -o dockerhub-image.json; do
         if [ "$attempt" -ge 45 ]; then
           echo "Timed out waiting for $asset" >&2
           exit 1
@@ -34,9 +35,10 @@ sign-dockerhub:
         exit 1
       fi
 
-      printf '%s\n' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin
+      printf '%s\n' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin docker.io
       check_release_digest() {
-        current=$(docker buildx imagetools inspect "$image" | awk '/^Digest:/ { print $2; exit }')
+        manifest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image")
+        current=$(printf '%s\n' "$manifest" | jq -er '.digest | strings')
         if [ "$current" != "$digest" ]; then
           echo "$image resolves to $current, expected release digest $digest" >&2
           exit 1
