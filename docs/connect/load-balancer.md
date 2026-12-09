@@ -1,28 +1,24 @@
 ---
-title: Put AI tier behind your load balancer
+title: Put AI Tier behind your load balancer
 parent: Connect Splunk
 nav_order: 2
-description: "Give analysts and Splunk a stable HTTPS address for AI tier through your enterprise load balancer."
+description: "Give analysts and Splunk a stable HTTPS address for AI Tier through your enterprise load balancer."
 ---
 
-# Put AI tier behind your load balancer
+# Put AI Tier behind your load balancer
 
-For production on bare metal or VMs, put the AI tier endpoints behind your enterprise load balancer, such as F5, HAProxy, or a cloud load balancer. Analysts and your search head then use stable HTTPS addresses, and a failed node drops out of rotation automatically.
+For production on bare metal or VMs, put the AI Tier endpoints behind your enterprise load balancer, such as F5, HAProxy, or a cloud load balancer. Analysts and your search head then use stable HTTPS addresses, and a failed node drops out of rotation automatically.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  browser["Analysts' browsers"] -->|HTTPS| lb["Your load balancer<br/>(terminates TLS)"]
-  sh["Splunk search head"] -->|HTTPS| lb
-  lb -->|"HTTP to NodePort 30080 (AI Assistant)<br/>and 30081 (AI Toolkit)"| nodes["AI tier worker nodes"]
-```
+![Analysts' browsers and the Splunk search head connect over HTTPS to your load balancer. It terminates TLS and forwards plain HTTP to the AI Tier worker nodes on NodePorts 30080 (AI Assistant) and 30081 (AI Toolkit).]({{ '/assets/diagrams/load-balancer.svg' | relative_url }})
+
 
 The load balancer terminates TLS and forwards plain HTTP to the NodePorts. TLS passthrough isn't supported, because the NodePorts have no TLS listener.
 
 ## Before you begin
 
-- You know the NodePorts from [Find your AI tier endpoints](endpoints.md). The defaults are `30080` (AI Assistant) and `30081` (AI Toolkit).
+- You know the NodePorts from [Find your AI Tier endpoints](endpoints.md). The defaults are `30080` (AI Assistant) and `30081` (AI Toolkit).
 - Firewall rules allow the load balancer to reach every worker node on those ports.
 - Your network team has a DNS name and a TLS certificate for each endpoint, or one wildcard certificate. Analysts' browsers and the search head must trust the certificate authority.
 

@@ -7,7 +7,7 @@ description: "The AIPlatform and AIService custom resources managed by the Splun
 
 # Operator API
 
-The Splunk AI Operator manages AI tier through two Kubernetes custom resources:
+The Splunk AI Operator manages AI Tier through two Kubernetes custom resources:
 
 - **`AIPlatform`**: the platform as a whole, including models, accelerator type, and storage. Check it with `kubectl get aiplatform -n ai-platform`.
 - **`AIService`**: an individual AI service on the platform.

@@ -1,4 +1,4 @@
-# Splunk AI tier (AI POD) settings for OpenShift.
+# Splunk AI Tier (AI POD) settings for OpenShift.
 # Copy this file, replace environment-specific values, and pass the copy through
 # CONFIG_FILE. Do not commit credentials.
 
@@ -56,22 +56,22 @@ images:
   registryInsecure: true
 
   operator:
-    image: "docker.io/splunk/splunk-ai-operator:v1.0"
+    image: "docker.io/splunk/splunk-ai-operator:v1.0.1"
 
   ray:
-    headImage: "docker.io/splunk/ai-tier-ray-head:v1.0"
-    workerImage: "docker.io/splunk/ai-tier-ray-worker:v1.0"
+    headImage: "docker.io/splunk/ai-tier-ray-head:v1.0.1"
+    workerImage: "docker.io/splunk/ai-tier-ray-worker:v1.0.1"
 
   weaviate:
     image: "docker.io/semitechnologies/weaviate:stable-v1.28-007846a"
 
   saia:
-    apiImage: "docker.io/splunk/ai-tier-saia-api:v1.0"
-    apiV2Image: "docker.io/splunk/ai-tier-saia-api-v2:v1.0"
-    dataLoaderImage: "docker.io/splunk/ai-tier-saia-data-loader:v1.0"
+    apiImage: "docker.io/splunk/ai-tier-saia-api:v1.0.1"
+    apiV2Image: "docker.io/splunk/ai-tier-saia-api-v2:v1.0.1"
+    dataLoaderImage: "docker.io/splunk/ai-tier-saia-data-loader:v1.0.1"
 
   slim:
-    apiImage: "docker.io/splunk/ai-tier-slim-service:v1.0"
+    apiImage: "docker.io/splunk/ai-tier-slim-service:v1.0.1"
 
   splunk:
     image: "docker.io/splunk/splunk:10.2-rhel9"

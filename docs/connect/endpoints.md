@@ -1,13 +1,13 @@
 ---
-title: Find your AI tier endpoints
+title: Find your AI Tier endpoints
 parent: Connect Splunk
 nav_order: 1
-description: "Find the two addresses Splunk uses to reach AI tier, and give them HTTPS."
+description: "Find the two addresses Splunk uses to reach AI Tier, and give them HTTPS."
 ---
 
-# Find your AI tier endpoints
+# Find your AI Tier endpoints
 
-Splunk uses two AI tier endpoints:
+Splunk uses two AI Tier endpoints:
 
 | Endpoint | Used by | Called from | Also called |
 |---|---|---|---|
@@ -49,15 +49,15 @@ printf 'AI Toolkit:   http://%s/tenant/slim-api/v1alpha1\n' "$SLIM_HOST"
 
 Both Routes must be turned on in your configuration (`openshift.routes.saia.enabled` and `openshift.routes.slim.enabled`).
 
-## Give AI tier an HTTPS address
+## Give AI Tier an HTTPS address
 
-Both endpoints serve plain HTTP: the NodePorts on k0s, and the Routes on OpenShift. Splunk Web uses HTTPS, and browsers block an HTTPS page from calling an HTTP address. So before you connect the apps, put a TLS-terminating gateway that you manage in front of AI tier:
+Both endpoints serve plain HTTP: the NodePorts on k0s, and the Routes on OpenShift. Splunk Web uses HTTPS, and browsers block an HTTPS page from calling an HTTP address. So before you connect the apps, put a TLS-terminating gateway that you manage in front of AI Tier:
 
-- [Put AI tier behind your load balancer](load-balancer.md). This is the usual choice on bare metal or VMs.
+- [Put AI Tier behind your load balancer](load-balancer.md). This is the usual choice on bare metal or VMs.
 - A Traefik gateway. Follow the procedure for your path: [Traefik on bare metal or VMs (k0s)](https://github.com/splunk/splunk-ai-operator/blob/main/docs/ai-tier-docs/fips-traefik-customer-setup.md) or [Traefik on a Cisco AI POD](https://github.com/splunk/splunk-ai-operator/blob/main/docs/ai-pod-docs/fips-traefik-customer-setup.md).
 - Another ingress gateway or reverse proxy in front of the OpenShift Routes or NodePorts. The requirements are in [Customer-managed ingress certificate requirements](https://github.com/splunk/splunk-ai-operator/blob/main/docs/splunk-ai-operator-docs/customer-managed-ingress-certificate-requirements.md).
 
-In every case, the gateway terminates TLS and forwards plain HTTP to AI tier. Keep the `/tenant/slim-api/v1alpha1` path intact for the AI Toolkit endpoint.
+In every case, the gateway terminates TLS and forwards plain HTTP to AI Tier. Keep the `/tenant/slim-api/v1alpha1` path intact for the AI Toolkit endpoint.
 
 SSH tunnels and port-forwarding work for a quick test by one person, but not for analysts.
 
@@ -69,4 +69,4 @@ SSH tunnels and port-forwarding work for a quick test by one person, but not for
 
 ## Next step
 
-[Put AI tier behind your load balancer](load-balancer.md) if you haven't set up HTTPS yet. Otherwise, [set up trust with your search head](splunk-enterprise.md).
+[Put AI Tier behind your load balancer](load-balancer.md) if you haven't set up HTTPS yet. Otherwise, [set up trust with your search head](splunk-enterprise.md).

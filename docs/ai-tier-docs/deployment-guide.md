@@ -1,6 +1,6 @@
-# Splunk AI tier — Deployment Guide
+# Splunk AI Tier — Deployment Guide
 
-End-to-end customer experience guide for deploying the Splunk AI tier on
+End-to-end customer experience guide for deploying the Splunk AI Tier on
 k0s Kubernetes. Covers both standard (internet-connected) and air-gapped
 (fully disconnected) deployments.
 
@@ -41,7 +41,7 @@ k0s Kubernetes. Covers both standard (internet-connected) and air-gapped
 
 ```mermaid
 flowchart TD
-    START([Start: Deploy Splunk AI tier]) --> Q1
+    START([Start: Deploy Splunk AI Tier]) --> Q1
 
     Q1{Can your cluster nodes\nreach the internet?}
     Q1 -->|Yes| STANDARD[Standard Deployment\nairgap: false\nAll downloads happen automatically]
@@ -134,7 +134,7 @@ cluster nodes for the duration of the run.
 
 ## What Gets Deployed
 
-The installer deploys the complete Splunk AI tier stack onto your k0s cluster.
+The installer deploys the complete Splunk AI Tier stack onto your k0s cluster.
 
 > **SAIA** = Splunk AI Assistant — the AI chat and SPL-generation application that runs on top of the platform.
 
@@ -632,7 +632,7 @@ directory into containerd at kubelet startup, so the infra pods start with
 
 > **This is distinct from [Phase 2 — Mirror Container Images](#phase-2--mirror-container-images).**
 > The `images/` bundles cover **infrastructure** images (k0s + add-ons) and are
-> built for you. Phase 2 covers the **Splunk AI tier application** images
+> built for you. Phase 2 covers the **Splunk AI Tier application** images
 > (Splunk Enterprise, SAIA, Ray, Weaviate, the operator …), which you mirror to
 > your own registry and point `images.registry` at. Both are required.
 
@@ -1158,7 +1158,7 @@ kubectl port-forward -n "${NAMESPACE}" "svc/${SPLUNK_SERVICE}" 8000:8000
 3. Select `Splunk_AI_Assistant_Cloud.tgz`, check **Upgrade app** if updating, click **Upload**
 4. Restart Splunk if prompted
 
-### 3. Onboard to the AI tier
+### 3. Onboard to the AI Tier
 
 The app needs the SAIA API URL to route prompts to the AI backend.
 
@@ -1222,10 +1222,10 @@ Using the same Splunk Web session as [above](#install-the-splunk-ai-assistant-ap
 2. Select `Splunk_ML_Toolkit.tgz`, check **Upgrade app** if updating, click **Upload**
 3. Restart Splunk if prompted
 
-### 2. Onboard to the AI tier
+### 2. Onboard to the AI Tier
 
 The app needs the SLIM base URL, including the API path, to route the `ai` and
-`apply CDTSM` commands to the AI tier.
+`apply CDTSM` commands to the AI Tier.
 
 ```bash
 NAMESPACE="ai-platform"
@@ -1241,13 +1241,13 @@ kubectl get svc "${SLIM_SERVICE}" -n "${NAMESPACE}" -o wide
 as written or use another short name.
 
 In Splunk Web: **Splunk AI Toolkit → Connections**. Click **+ Connection** →
-under **Endpoint**, choose **Splunk AI tier**, then walk through the wizard and
+under **Endpoint**, choose **Splunk AI Tier**, then walk through the wizard and
 enter the URL above — including the `/tenant/slim-api/v1alpha1` suffix — as the
-**AI tier endpoint URL**. Saving performs no connectivity check; confirm SLIM
+**AI Tier endpoint URL**. Saving performs no connectivity check; confirm SLIM
 is reachable first with a `/health` probe from inside the Splunk pod (see the
 full guide below).
 
-> **Full configuration options** (endpoint reachability checks, the AI tier
+> **Full configuration options** (endpoint reachability checks, the AI Tier
 > LLM connection required for `ai`, and troubleshooting) — see
 > [k0s-readme.md — Splunk AI Toolkit App](k0s-readme.md#splunk-ai-toolkit-app)
 > and
@@ -1260,8 +1260,8 @@ full guide below).
 ```
 
 Forecast values in the results mean the full path — Splunk → SLIM → model — is
-healthy. The `ai` command additionally needs an AI tier LLM connection
-(**Connections → + Connection → LLM → Splunk AI tier LLM**) before it can run.
+healthy. The `ai` command additionally needs an AI Tier LLM connection
+(**Connections → + Connection → LLM → Splunk AI Tier LLM**) before it can run.
 
 ---
 
@@ -1422,4 +1422,4 @@ flowchart TD
 
 ---
 
-*Splunk AI tier · k0s Deployment Guide · Last updated 2026-07-02*
+*Splunk AI Tier · k0s Deployment Guide · Last updated 2026-07-02*

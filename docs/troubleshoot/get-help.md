@@ -9,11 +9,11 @@ description: "How to open a support case, ask the community, or report a docs pr
 
 ## Open a support case
 
-AI tier is supported by Splunk Support for customers with a valid Splunk Enterprise license. Open a case through [Splunk Support](https://www.splunk.com/en_us/customer-success/support-programs.html).
+AI Tier is supported by Splunk Support for customers with a valid Splunk Enterprise license. Open a case through [Splunk Support](https://www.splunk.com/en_us/customer-success/support-programs.html).
 
 Include:
 
-- AI tier version, deployment path (k0s or Cisco AI POD), and connected or air-gapped.
+- AI Tier version, deployment path (k0s or Cisco AI POD), and internet connected or air-gapped.
 - Splunk Enterprise, Splunk AI Assistant, and AI Toolkit versions.
 - GPU model and count per node.
 - A [support bundle](index.md#collect-a-support-bundle).

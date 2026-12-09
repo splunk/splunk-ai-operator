@@ -2,28 +2,28 @@
 title: Set up trust with your search head
 parent: Connect Splunk
 nav_order: 3
-description: "Make AI tier accept requests from your existing Splunk Enterprise search head."
+description: "Make AI Tier accept requests from your existing Splunk Enterprise search head."
 ---
 
 # Set up trust with your search head
 
-AI tier accepts requests only from Splunk deployments it trusts. This page sets up that trust for the Splunk Enterprise search head you already run. If you only use the optional in-cluster Splunk for testing, the installer has already configured it.
+AI Tier accepts requests only from Splunk deployments it trusts. This page sets up that trust for the Splunk Enterprise search head you already run. If you only use the optional in-cluster Splunk for testing, the installer has already configured it.
 
 ## How trust works
 
-Splunk Enterprise signs a token for each request it sends to AI tier. Each token names the Splunk deployment that signed it. That name is the token's **[issuer](../reference/glossary.md#issuer)**, the `issuer_uri` in the search head's `authentication.conf`. AI tier checks two things before it answers:
+Splunk Enterprise signs a token for each request it sends to AI Tier. Each token names the Splunk deployment that signed it. That name is the token's **[issuer](../reference/glossary.md#issuer)**, the `issuer_uri` in the search head's `authentication.conf`. AI Tier checks two things before it answers:
 
-| AI tier checks | So you need to | If it's wrong you see |
+| AI Tier checks | So you need to | If it's wrong you see |
 |---|---|---|
-| The issuer is on its trusted list | Add the issuer to `splunk.trustedIssuers` in the AI tier configuration | `Issuer '...' is not allowed` |
-| The token's signature is valid | Let AI tier reach the issuer on the Splunk management port (8089) to fetch the signing keys | 401 Unauthorized |
+| The issuer is on its trusted list | Add the issuer to `splunk.trustedIssuers` in the AI Tier configuration | `Issuer '...' is not allowed` |
+| The token's signature is valid | Let AI Tier reach the issuer on the Splunk management port (8089) to fetch the signing keys | 401 Unauthorized |
 
 ## Before you begin
 
-- AI tier has an HTTPS address. See [Find your AI tier endpoints](endpoints.md).
+- AI Tier has an HTTPS address. See [Find your AI Tier endpoints](endpoints.md).
 - The search head runs a [supported Splunk Enterprise version](../reference/compatibility.md).
 - You have SSH access to the search head as the user that owns the Splunk installation, and `kubectl` (or `oc`) access to the cluster.
-- You know a DNS name or address for the search head that the AI tier nodes can reach. Never use `127.0.0.1` or `localhost`.
+- You know a DNS name or address for the search head that the AI Tier nodes can reach. Never use `127.0.0.1` or `localhost`.
 
 ## Steps
 
@@ -55,7 +55,7 @@ sudo -H -u "$SPLUNK_OWNER" "$SPLUNK_HOME/bin/splunk" start --answer-yes --accept
 "$SPLUNK_HOME/bin/splunk" btool authentication list oauth2_settings   # shows your issuer_uri
 ```
 
-### 3. Check that AI tier can reach the search head
+### 3. Check that AI Tier can reach the search head
 
 From a cluster node, such as the controller, not from your laptop:
 
@@ -64,11 +64,11 @@ curl -skS -o /dev/null -w '%{http_code}\n' \
   'https://splunk.example.com:8089/services/authorization/tokens-keys?output_mode=json'
 ```
 
-It should print `200`. If it fails, open port 8089 from the AI tier nodes to the search head.
+It should print `200`. If it fails, open port 8089 from the AI Tier nodes to the search head.
 
-### 4. Add the issuer to AI tier
+### 4. Add the issuer to AI Tier
 
-In your AI tier configuration file (`my-cluster-config.yaml` on k0s, or `my-openshift-cluster-config.yaml` on a Cisco AI POD), list the issuer exactly as in step 1, character for character:
+In your AI Tier configuration file (`my-cluster-config.yaml` on k0s, or `my-openshift-cluster-config.yaml` on a Cisco AI POD), list the issuer exactly as in step 1, character for character:
 
 ```yaml
 splunk:
@@ -78,9 +78,9 @@ splunk:
 ```
 
 - **Before the install:** that's all. The installer applies it.
-- **After the install:** run the same `install` command again from `tools/ai-tier-cluster-setup`. It updates the existing installation. Don't edit the AI tier ConfigMaps by hand, because the operator overwrites them.
+- **After the install:** run the same `install` command again from `tools/ai-tier-cluster-setup`. It updates the existing installation. Don't edit the AI Tier ConfigMaps by hand, because the operator overwrites them.
 
-Confirm AI tier has the issuer:
+Confirm AI Tier has the issuer:
 
 ```bash
 kubectl get aiplatform -n ai-platform \

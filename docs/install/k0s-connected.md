@@ -1,15 +1,15 @@
 ---
-title: Bare metal or VMs (connected)
+title: Bare metal or VMs (internet connected)
 parent: Install
 nav_order: 1
-description: "Install AI tier on your own Linux servers or VMs when the nodes can reach the internet."
+description: "Install AI Tier on your own Linux servers or VMs when the nodes can reach the internet."
 ---
 
-# Install on bare metal or VMs (connected)
+# Install on bare metal or VMs (internet connected)
 
 **You are here:** steps 3 to 5 of [Install in 7 steps](../get-started/install-in-7-steps.md). Before you start, finish steps 1 and 2: [choose your path](../get-started/choose-your-path.md) and [plan your deployment](../get-started/plan.md).
 
-The installer builds a [k0s](../reference/glossary.md#k0s) Kubernetes cluster on your servers and deploys AI tier on it. Use this guide when the installer host and cluster nodes can reach the internet. If they can't, use [the air-gapped guide](k0s-air-gapped.md).
+The installer builds a [k0s](../reference/glossary.md#k0s) Kubernetes cluster on your servers and deploys AI Tier on it. Use this guide when the installer host and cluster nodes can reach the internet. If they can't, use [the air-gapped guide](k0s-air-gapped.md).
 
 ## Before you begin
 
@@ -23,7 +23,9 @@ You need:
 - A separate installer host. See [Installer host](../get-started/plan.md#installer-host).
 
 <!-- BEGIN GENERATED: smallest-k0s -->
+
 The smallest supported bare metal or VMs deployment uses a separate installer host plus 1 controller, 1 CPU worker, and GPU workers: 2 for the L40S or H100 option, or 1 with 2 GPUs for the RTX PRO 6000 option.
+
 <!-- END GENERATED: smallest-k0s -->
 
 ## Prepare the installer host
@@ -34,6 +36,7 @@ Install the tools the installer uses. On the installer host:
 <summary>Show the tool installation commands</summary>
 
 <!-- BEGIN GENERATED: installer-tools -->
+
 ```bash
 sudo dnf install -y ca-certificates curl git jq openssh-clients tar wget
 
@@ -59,6 +62,7 @@ Check the tools:
 ```bash
 kubectl version --client && helm version && git --version && jq --version && yq --version && crane version
 ```
+
 <!-- END GENERATED: installer-tools -->
 
 </details>
@@ -68,12 +72,14 @@ kubectl version --client && helm version && git --version && jq --version && yq 
 Clone the repository at the ref for this release:
 
 <!-- BEGIN GENERATED: clone -->
+
 ```bash
-git clone -b release/v1.0 --single-branch https://github.com/splunk/splunk-ai-operator.git
+git clone -b release/v1.0.1 --single-branch https://github.com/splunk/splunk-ai-operator.git
 cd splunk-ai-operator/tools/ai-tier-cluster-setup
 ```
 
-Use this ref for AI tier 1.0.0. Every command on this site assumes it.
+Use this ref for AI Tier 1.0.1. Every command on this site assumes it.
+
 <!-- END GENERATED: clone -->
 
 If you can't use `git`, download the same ref as a ZIP from GitHub and extract it.
@@ -131,8 +137,10 @@ Run all commands from `tools/ai-tier-cluster-setup`.
 How long it takes:
 
 <!-- BEGIN GENERATED: install-time -->
+
 - **First install:** 3 to 7 hours, mostly model download.
 - **Repeat install:** 30 to 60 minutes when models are already staged.
+
 <!-- END GENERATED: install-time -->
 
 If the install stops partway, fix the cause shown in the log and run the same `install` command again. If only the worker joins failed, `join-workers` resumes them. See [Installation problems](../troubleshoot/install-issues.md).
