@@ -125,10 +125,14 @@ path for air-gapped deployments.
 
 ## Step 2: Hardware Requirements
 
-Pick **one** GPU accelerator type for the cluster — `L40S` or `H100`, set via
-`aiPlatform.defaultAcceleratorType` in config — and provision only the matching GPU
-worker row below. The two GPU rows are alternatives, not additive; do not
-provision both.
+Pick **one** GPU accelerator type for the cluster — `L40S`, `H100`, or
+`RTX_PRO_6000_BLACKWELL`, set via `aiPlatform.defaultAcceleratorType` in config —
+and provision only the matching GPU worker row below. The three GPU rows are
+alternatives, not additive; do not provision more than one GPU type.
+
+The RTX PRO 6000 Blackwell option is supported only with Ubuntu 24.04 cluster
+nodes. Because this guide requires one OS family and version across the cluster,
+use Ubuntu 24.04 for every node when selecting this GPU.
 
 Min CPU/RAM/Disk below are **per node** — for GPU workers, multiply by the
 node count to get the cluster total.
@@ -137,9 +141,10 @@ node count to get the cluster total.
 |---|---|---|---|---|---|
 | Controller | 4 cores | 8 GB | 100 GB | 1 | API server, etcd, scheduler — the installer joins only the first controller IP; additional controller IPs are not joined and are not HA |
 | CPU Worker | 8 cores | 32 GB | 200 GB | 1+ | Weaviate, Ray head, Splunk, SAIA API, SLIM Service, Data Loader |
-| GPU Worker — choose **either** L40S **or** H100, not both: | | | | | |
+| GPU Worker — choose **one** option: | | | | | |
 | ↳ L40S (`g6e.12xlarge`) | 48 vCPU | 384 GiB | 500 GB | **2 nodes minimum** | 4× NVIDIA L40S/node, 48 GB VRAM/GPU (192 GB/node, 384 GB total across 2 nodes) · equivalent to AWS EC2 `g6e.12xlarge` (48 vCPUs, 384 GiB RAM, 4× L40S) **per node** |
 | ↳ H100 (`p5.4xlarge`) | 16 vCPU | 256 GiB | 500 GB | **2 nodes minimum** | 1× NVIDIA H100/node, 80 GB HBM3/GPU (160 GB total across 2 nodes) · equivalent to AWS EC2 `p5.4xlarge` (16 vCPUs, 256 GiB RAM, 1× H100) **per node** |
+| ↳ RTX PRO 6000 Blackwell (Ubuntu 24.04 only) | 64 vCPU | 256 GiB | 500 GB | **2 GPUs required (1 node)** | 2× NVIDIA RTX PRO 6000 Blackwell/node, 96 GB VRAM/GPU (192 GB total) |
 
 **Ports to open between nodes:**
 
@@ -254,7 +259,7 @@ working default.
 | `storage.objectStore.auth.rootUser` / `rootPassword` | Access key / secret (never commit real values) |
 | `images.registry` | Private registry host — required only for air-gapped deployments; leave empty for standard Docker Hub pulls |
 | `images.registryInsecure` | Set to `true` only for a plain-HTTP private registry; set to `false` for a secure HTTPS/TLS registry |
-| `aiPlatform.defaultAcceleratorType` | `L40S` or `H100` |
+| `aiPlatform.defaultAcceleratorType` | `L40S`, `H100`, or `RTX_PRO_6000_BLACKWELL` (Ubuntu 24.04 only) |
 | `imagePullSecrets.custom.*` | Registry credentials when the private registry requires authentication |
 
 The air-gapped template already enables air-gap mode and defines relative image
