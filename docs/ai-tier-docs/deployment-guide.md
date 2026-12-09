@@ -91,14 +91,14 @@ Use these versions together for this release:
 | [Splunk AI Assistant app](https://splunkbase.splunk.com/app/7245) | 2.3.0 |
 | [Splunk AI Toolkit app](https://splunkbase.splunk.com/app/2890) | >= 6.1.0 |
 | Splunk Enterprise | 10.2 |
-| AI Tier / Splunk AI Operator | v1.0 |
-| SAIA container images (API v1, API v2, and data loader) | v1.0 |
-| SLIM service image | v1.0 |
+| AI Tier / Splunk AI Operator | v1.0.1 |
+| SAIA container images (API v1, API v2, and data loader) | v1.0.1 |
+| SLIM service image | v1.0.1 |
 | Ray runtime | 2.56.0 |
-| Ray head image | `docker.io/splunk/ai-tier-ray-head:v1.0` |
-| Ray worker image | `docker.io/splunk/ai-tier-ray-worker:v1.0` |
+| Ray head image | `docker.io/splunk/ai-tier-ray-head:v1.0.1` |
+| Ray worker image | `docker.io/splunk/ai-tier-ray-worker:v1.0.1` |
 
-The SAIA `v1.0` entry above is the container release tag,
+The SAIA `v1.0.1` entry above is the container release tag,
 not the API generation.
 
 Version combinations outside this table have not been qualified for this
@@ -185,7 +185,7 @@ graph TB
 
 | Operator | Version | Purpose |
 |---|---|---|
-| Splunk AI Operator | v1.0 | Manages `AIPlatform` CR lifecycle |
+| Splunk AI Operator | v1.0.1 | Manages `AIPlatform` CR lifecycle |
 | Splunk Operator | 3.0.0 | Manages Splunk Enterprise |
 | KubeRay | 1.2.2 | Manages Ray clusters for AI inference |
 | cert-manager | v1.13.0 | Operator/webhook certificate prerequisite; workload mTLS is not supported in this release |
@@ -686,7 +686,7 @@ After mirroring, update your config:
 images:
   registry: "registry.airgap.local"
   operator:
-    image: "registry.airgap.local/splunk/splunk-ai-operator:v1.0"
+    image: "registry.airgap.local/splunk/splunk-ai-operator:v1.0.1"
   # ... all other images pointing at your internal registry
 
 imagePullSecrets:
@@ -1121,7 +1121,7 @@ Use `kubectl port-forward` only for browser or local testing; do not save its
 After the cluster is healthy, install the
 [**Splunk AI Assistant** app](https://splunkbase.splunk.com/app/7245)
 version 2.3.0 (`Splunk_AI_Assistant_Cloud.tgz`) on Splunk Enterprise 10.2, then
-onboard it to AI Tier / Splunk AI Operator v1.0.
+onboard it to AI Tier / Splunk AI Operator v1.0.1.
 
 > **Obtaining the app:** Download version 2.3.0 from the
 > [Splunk AI Assistant listing on Splunkbase](https://splunkbase.splunk.com/app/7245).
