@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Docs tooling for the Splunk AI tier docs site.
+"""Docs tooling for the Splunk AI Tier docs site.
 
     python3 docs/_tools/docs.py generate          # fill <!-- BEGIN GENERATED: x --> blocks from _data/ai_tier.yml
     python3 docs/_tools/docs.py check             # links, anchors, nav front matter, generated blocks, banned patterns
@@ -30,6 +30,7 @@ BANNED = [
     (re.compile(r"branch you were given", re.I), "Customers aren't 'given' a branch. Use the documented git ref."),
     (re.compile(r"/(blob|tree)/ai-tier-ga/"), "Don't link the ai-tier-ga branch. It is older than main and has diverged."),
     (re.compile(r"/(blob|tree)/release/v1\.0/"), "Link files on main (legacy) or a release tag, not a release branch."),
+    (re.compile(r"\bAI tier\b"), "Write 'AI Tier' with a capital T."),
     (re.compile(r"\bthe engineering team's\b", re.I), "Customer docs: describe what the reader gets, not who wrote it."),
     (re.compile(r"being split into the pages", re.I), "Customer docs: don't narrate the docs migration."),
 ]
@@ -40,6 +41,8 @@ GEN_RE = re.compile(r"^(<!-- BEGIN GENERATED: (?P<name>[\w-]+) -->\n)(?P<body>.*
 LINK_RE = re.compile(r"(?<!\!)\[(?P<text>[^\]]+)\]\((?P<target>[^)\s]+)(?:\s+\"[^\"]*\")?\)")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
+# The one Liquid form pages may use: an asset path, e.g. ![Alt]({{ '/assets/diagrams/x.svg' | relative_url }})
+ASSET_RE = re.compile(r"\{\{ '/(assets/[\w./-]+)' \| relative_url \}\}")
 
 
 # ----------------------------------------------------------------------------- helpers
@@ -117,14 +120,14 @@ def _verify_block(notes: list[str]) -> str:
 
 def gen_release_banner(d):
     r = d["release"]
-    return (f"{{: .note }}\nThese docs cover **Splunk AI tier {r['version']}**, generally available since "
-            f"{r['ga_date']}. See [Release notes](reference/release-notes.md) and the "
+    return (f"{{: .note }}\nThese docs cover **Splunk AI Tier {r['version']}**, released "
+            f"{r['date']}. See [Release notes](reference/release-notes.md) and the "
             f"[Compatibility matrix](reference/compatibility.md).")
 
 
 def gen_release_line(d):
     r = d["release"]
-    return f"Current release: **AI tier {r['version']}** (GA {r['ga_date']})." + _verify_block([r.get("verify")])
+    return f"Current release: **AI Tier {r['version']}**, released {r['date']}." + _verify_block([r.get("verify")])
 
 
 def gen_clone(d):
@@ -132,7 +135,7 @@ def gen_clone(d):
     return ("```bash\n"
             f"git clone -b {r['git_ref']} --single-branch {d['repo']}.git\n"
             "cd splunk-ai-operator/tools/ai-tier-cluster-setup\n"
-            f"```\n\nUse this ref for AI tier {r['version']}. Every command on this site assumes it.")
+            f"```\n\nUse this ref for AI Tier {r['version']}. Every command on this site assumes it.")
 
 
 def gen_compat_splunk(d):
@@ -153,14 +156,19 @@ def gen_os_matrix(d):
 
 
 def _hw(rows_in):
-    rows = [[h["role"], h["count"], h["cpu"], h["ram"], h["disk"], h["notes"]] for h in rows_in]
-    return _table(["Node", "Count", "CPU", "Memory", "Disk", "Notes"], rows)
+    rows = [[h["role"], h["count"], h["cpu"], h["ram"], h["disk"], h["details"]] for h in rows_in]
+    return _table(["Node", "Count", "CPU", "Memory (RAM)", "Disk", "Node details"], rows)
 
 
 def gen_hw_k0s(d):
-    return (_hw(d["hardware_k0s"]) + "\n\n" + d["smallest_k0s"].strip() +
-            " Choose **one** GPU option for the whole cluster; don't mix GPU types. "
-            "A single model can't use GPUs on more than one node.")
+    gpu = [[g["option"], g["workers"], g["gpus_per_worker"], g["vram"], g["total_gpus"], g["cpu"], g["ram"], g["disk"]]
+           for g in d["gpu_options_k0s"]]
+    return ("**Every cluster** has these nodes:\n\n" + _hw(d["hardware_k0s"]) +
+            "\n\n**Plus GPU workers for one GPU option.** Choose **one** row. Don't mix GPU types in a cluster. "
+            "CPU, memory, and disk are per GPU worker.\n\n" +
+            _table(["GPU option", "GPU workers", "GPUs per worker", "GPU memory (VRAM) per GPU", "Total GPUs",
+                    "CPU", "Memory (RAM)", "Disk"], gpu) +
+            "\n\n" + d["smallest_k0s"].strip() + " A single model can't use GPUs on more than one node.")
 
 
 def gen_smallest_k0s(d):
@@ -198,7 +206,9 @@ kubectl version --client && helm version && git --version && jq --version && yq 
 
 def gen_hw_ai_pod(d):
     return _hw(d["hardware_ai_pod"]) + \
-        "\n\nThe reference AI POD configuration is a Cisco UCS C845A M8 with 2 × RTX PRO 6000 Blackwell GPUs."
+        ("\n\nThe reference AI POD configuration is a Cisco UCS C845A M8 with 2 × RTX PRO 6000 Blackwell GPUs. "
+         "This is the minimum. To serve more requests, add GPUs and raise the scale factor. "
+         "See [Scale AI Tier](operate/scale.md).")
 
 
 def gen_gpus(d):
@@ -223,12 +233,12 @@ def gen_install_time(d):
 
 
 def gen_images(d):
-    return _table(["Image (AI tier 1.0)"], [[f"`{i}`"] for i in d["images_1_0"]])
+    return _table([f"Image (AI Tier {d['release']['version']})"], [[f"`{i}`"] for i in d["images"]])
 
 
 def gen_mirror_images(d):
     lines = ['REGISTRY="registry.example.com"   # your private registry', "for image in \\"]
-    lines += [f"  {i} \\" for i in d["images_1_0"]]
+    lines += [f"  {i} \\" for i in d["images"]]
     lines[-1] = lines[-1].rstrip(" \\") + "; do"
     lines += ['  crane copy "${image}" "${REGISTRY}/${image#docker.io/}"', "done"]
     return "```bash\n" + "\n".join(lines) + "\n```"
@@ -277,8 +287,10 @@ def render_generated(text: str, page: Path, data: dict) -> tuple[str, list[str]]
         if name not in GENERATORS:
             errors.append(f"unknown generated block '{name}'")
             return m.group(0)
-        body = fix_relative(GENERATORS[name](data), page)
-        return f"{m.group(1)}{body}\n{m.group(4)}"
+        body = fix_relative(GENERATORS[name](data), page).strip("\n")
+        # Blank lines around the content are required: kramdown (GitHub Pages) treats a table or list that
+        # starts right after an HTML comment as plain text.
+        return f"{m.group(1)}\n{body}\n\n{m.group(4)}"
     return GEN_RE.sub(repl, text), errors
 
 
@@ -297,6 +309,32 @@ def cmd_generate() -> int:
             print(f"updated {p.relative_to(DOCS)}")
     print(f"{changed} page(s) updated")
     return 0
+
+
+def kramdown_pitfalls(body: str) -> list[str]:
+    """Markdown that GitHub renders but kramdown (GitHub Pages) shows as plain text."""
+    out, fence = [], None
+    lines = body.split("\n")
+    for i, line in enumerate(lines):
+        prev = lines[i - 1] if i else ""
+        if not fence and re.match(r"^\s*<!--.*-->\s*$", prev) and line.strip() and not line.lstrip().startswith("<!--"):
+            out.append(f"line after an HTML comment needs a blank line before it: {line.strip()[:50]!r}")
+        m = FENCE_RE.match(line)
+        if m:
+            fence = None if fence == m.group(1) else (fence or m.group(1))
+            continue
+        if fence:
+            continue
+        if re.match(r"^\s*[-*+] \[[ xX]\] ", line):
+            out.append(f"task list items render as literal '[ ]' text: {line.strip()[:50]!r}")
+        for m in ASSET_RE.finditer(line):
+            if not (DOCS / m.group(1)).is_file():
+                out.append(f"missing asset {m.group(1)}")
+        if re.search(r"\{\{|\{%", ASSET_RE.sub("", line)):
+            out.append(f"Liquid tags outside code break the Jekyll build: {line.strip()[:50]!r}")
+        if re.match(r"^\s*!\[[^\]]*\]\((?!\{\{)", line):
+            out.append("embed images with {{ '/assets/...' | relative_url }} so they work at every page depth")
+    return out
 
 
 def cmd_check(strict: bool) -> int:
@@ -336,6 +374,9 @@ def cmd_check(strict: bool) -> int:
         if p.name == "index.md" and p.parent != DOCS and not fm.get("has_children"):
             problems.append(f"{rel}: section index should set has_children: true")
         orders[(parent, fm.get("grand_parent"))].append((fm.get("nav_order"), rel))
+
+        # constructs kramdown renders differently from GitHub
+        problems += [f"{rel}: {e}" for e in kramdown_pitfalls(body)]
 
         # generated blocks are current
         regen, errs = render_generated(text, p, data)
@@ -538,10 +579,10 @@ def cmd_preview(out_dir: str) -> int:
                     for c in ch) + "</ul></div>"
         edit = f"https://github.com/splunk/splunk-ai-operator/edit/main/docs/{p.relative_to(DOCS).as_posix()}"
         page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{html.escape(fm.get('title',''))} | Splunk AI tier</title><style>{PREVIEW_CSS}</style>
+<title>{html.escape(fm.get('title',''))} | Splunk AI Tier</title><style>{PREVIEW_CSS}</style>
 <script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.esm.min.mjs';mermaid.initialize({{startOnLoad:true}});</script></head>
-<body><div class="draft">DRAFT PREVIEW. Not published. Rendered without Jekyll, so it only approximates Just the Docs.</div><div class="wrap"><aside><a class="brand" href="{href(p, DOCS / 'index.md')}">Splunk AI tier</a>{nav_html(p)}</aside>
-<main><div class="topbar"><a href="https://github.com/splunk/splunk-ai-operator">GitHub repository</a><a href="https://splunkbase.splunk.com/app/9666">AI tier on Splunkbase</a></div>
+<body><div class="draft">DRAFT PREVIEW. Not published. Rendered without Jekyll, so it only approximates Just the Docs.</div><div class="wrap"><aside><a class="brand" href="{href(p, DOCS / 'index.md')}">Splunk AI Tier</a>{nav_html(p)}</aside>
+<main><div class="topbar"><a href="https://github.com/splunk/splunk-ai-operator">GitHub repository</a><a href="https://splunkbase.splunk.com/app/9666">AI Tier on Splunkbase</a></div>
 <div class="crumbs">{' / '.join(crumbs)}</div>{content}{children}
 <div class="footer"><a href="{edit}">Edit this page on GitHub</a> · Copyright © Splunk, a Cisco company.</div></main></div></body></html>"""
         dest = out_path(p)

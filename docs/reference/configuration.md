@@ -11,7 +11,7 @@ The installer reads one YAML file that you copy from a template in `tools/ai-tie
 
 | Path | Template | Full reference |
 |---|---|---|
-| Bare metal or VMs, connected | `k0s-cluster-config.yaml` | [k0s configuration reference](https://github.com/splunk/splunk-ai-operator/blob/main/docs/ai-tier-docs/k0s-readme.md#configuration-reference) |
+| Bare metal or VMs, internet connected | `k0s-cluster-config.yaml` | [k0s configuration reference](https://github.com/splunk/splunk-ai-operator/blob/main/docs/ai-tier-docs/k0s-readme.md#configuration-reference) |
 | Bare metal or VMs, air-gapped | `k0s-airgapped-config.yaml` | Same, plus the [images section](https://github.com/splunk/splunk-ai-operator/blob/main/docs/ai-tier-docs/k0s-readme.md#images-section) |
 | Cisco AI POD (OpenShift) | The OpenShift configuration template described in the OpenShift guide | [OpenShift configuration reference](https://github.com/splunk/splunk-ai-operator/blob/main/docs/ai-pod-docs/openshift-readme.md#configuration-reference) |
 
@@ -30,10 +30,10 @@ Replace every value marked `CHANGE THIS` in the template. The main settings:
 | `images.registry` | Registry for images without a full registry path. Your private registry when air-gapped. | Empty |
 | `images.registryInsecure` | Whether the registry serves plain HTTP | `true` |
 | `aiPlatform.defaultAcceleratorType` | GPU type: `L40S`, `H100`, or `RTX_PRO_6000_BLACKWELL` | `L40S` |
-| `aiPlatform.scaleFactor` | Capacity multiple. See [Scale AI tier](../operate/scale.md). | 1 |
+| `aiPlatform.scaleFactor` | Capacity multiple. See [Scale AI Tier](../operate/scale.md). | 1 |
 | `aiPlatform.serviceTemplate` | How the endpoints are exposed: `NodePort` on `nodePort` (AI Assistant) and `slimNodePort` (AI Toolkit) | `NodePort`, 30080, 30081 |
 | `splunk.enabled` | Deploy an in-cluster Splunk for testing | `true` |
-| `splunk.trustedIssuers` | Issuers of the Splunk deployments AI tier trusts. See [Set up trust with your search head](../connect/splunk-enterprise.md). | Empty |
+| `splunk.trustedIssuers` | Issuers of the Splunk deployments AI Tier trusts. See [Set up trust with your search head](../connect/splunk-enterprise.md). | Empty |
 | `imagePullSecrets` | Credentials for private registries | |
 
 {: .warning }

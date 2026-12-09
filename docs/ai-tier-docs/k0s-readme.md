@@ -1,6 +1,6 @@
-# k0s Cluster Setup for Splunk AI tier
+# k0s Cluster Setup for Splunk AI Tier
 
-Complete guide for deploying Splunk AI tier on k0s Kubernetes clusters.
+Complete guide for deploying Splunk AI Tier on k0s Kubernetes clusters.
 
 ## Table of Contents
 
@@ -32,7 +32,7 @@ Complete guide for deploying Splunk AI tier on k0s Kubernetes clusters.
 
 ## Overview
 
-The `k0s_cluster_with_stack.sh` script deploys the complete Splunk AI tier on k0s Kubernetes, supporting:
+The `k0s_cluster_with_stack.sh` script deploys the complete Splunk AI Tier on k0s Kubernetes, supporting:
 
 - **Bare metal / on-premises deployments** with existing hardware and SSH access
 - **External S3-compatible object storage** (SeaweedFS, MinIO, or any S3-compatible endpoint) — customer-managed
@@ -70,7 +70,7 @@ The script installs everything needed for the AI Platform:
 7. **NVIDIA Host Drivers + Device Plugin** — GPU support (RHEL 9.8, RHEL 10.2, Ubuntu 24.04)
 8. **KubeRay Operator v1.2.2** — Ray cluster management for distributed AI
 9. **Splunk Operator** — Splunk Enterprise management
-10. **Splunk AI tier Operator** — AI platform orchestration (SAIA, SLIM feature)
+10. **Splunk AI Tier Operator** — AI platform orchestration (SAIA, SLIM feature)
 11. **AIPlatform CR** — Complete AI deployment with features, scheduling, and secrets
 
 ### Operational Features
@@ -1299,7 +1299,7 @@ sudo k0s etcd snapshot restore /tmp/etcd-backup.db
 
 ## Air-Gapped Deployment
 
-Complete guide for deploying the Splunk AI tier onto cluster nodes with no outbound internet access.
+Complete guide for deploying the Splunk AI Tier onto cluster nodes with no outbound internet access.
 
 ### Overview
 
@@ -2350,7 +2350,7 @@ kubectl exec -n ai-platform "${SPLUNK_POD}" -- \
 
 ### Splunk AI Toolkit App
 
-The **Splunk AI Toolkit** app (AITK app) brings AI tier models into SPL.
+The **Splunk AI Toolkit** app (AITK app) brings AI Tier models into SPL.
 Install supported app versions >= 6.1.0 on Splunk Enterprise 10.2 after the
 cluster is fully healthy. This is a separate post-install step, not a
 prerequisite for deploying the cluster.
@@ -2365,7 +2365,7 @@ certificate, and HTTP backend requirements for SAIA and SLIM, see the
 For certificate ownership, validation, and rotation expectations, see the
 [customer-managed ingress certificate requirements](../splunk-ai-operator-docs/customer-managed-ingress-certificate-requirements.md).
 
-- `ai` — prompt Splunk-hosted LLMs from SPL. Requires an AI tier **LLM
+- `ai` — prompt Splunk-hosted LLMs from SPL. Requires an AI Tier **LLM
   connection** (see [Step 4](#onboarding-to-the-ai-tier-splunk-ai-toolkit)).
 - `apply CDTSM` — forecasting, predictive alerting, and anomaly detection with
   the Cisco Deep Time Series Model, a pretrained model that needs no per-metric
@@ -2462,10 +2462,10 @@ this app too.
 #### Onboarding to the AI Tier (Splunk AI Toolkit)
 
 Installing AITK does not connect it to anything. Onboarding saves one shared
-**AI tier endpoint** — the SLIM base URL — which every AI tier feature in the
-app then uses. This mirrors the in-app **AI tier setup** wizard
-(**Connections** → **+ Connection** → **Endpoint** → **Splunk AI tier**), whose
-three screens are Overview, Getting started, and Enter AI tier endpoint.
+**AI Tier endpoint** — the SLIM base URL — which every AI Tier feature in the
+app then uses. This mirrors the in-app **AI Tier setup** wizard
+(**Connections** → **+ Connection** → **Endpoint** → **Splunk AI Tier**), whose
+three screens are Overview, Getting started, and Enter AI Tier endpoint.
 
 The endpoint must include the SLIM API path, not just host and port:
 
@@ -2494,7 +2494,7 @@ kubectl get svc "${SLIM_SERVICE}" -n "${NAMESPACE}" \
 In the `PORT(S)` column look for `8080:<nodePort>/TCP`, then build the endpoint
 for your exposure mode:
 
-| Service type | AI tier endpoint to save |
+| Service type | AI Tier endpoint to save |
 |---|---|
 | `NodePort` | `http://<worker-node-ip>:<nodePort>/tenant/slim-api/v1alpha1` |
 | `LoadBalancer` | `http://<external-ip-or-hostname>:8080/tenant/slim-api/v1alpha1` |
@@ -2552,12 +2552,12 @@ KUBECONFIG=/path/to/kubeconfig \
 **Step 3 — save the endpoint via the Splunk UI**
 
 1. Open **Splunk AI Toolkit** in Splunk Web and go to **Connections**
-2. Click **+ Connection** → under **Endpoint**, choose **Splunk AI tier**
+2. Click **+ Connection** → under **Endpoint**, choose **Splunk AI Tier**
 3. Read the **Overview** and **Getting started** screens (they restate the
    cluster-health and endpoint-discovery checks above, and link to the
    [deployment guide](deployment-guide.md#3-onboard-to-the-ai-tier)), then click
    **Next**
-4. On **Enter AI tier endpoint**, enter the URL from Step 1 in **AI tier
+4. On **Enter AI Tier endpoint**, enter the URL from Step 1 in **AI Tier
    endpoint URL** and click **Complete setup**
 
 The saved endpoint appears in the Connections table as an `Endpoint` row; use
@@ -2566,19 +2566,19 @@ its **Edit** action to change it later. Saving validates only the URL *format*
 typo or an unreachable host is not reported until you create an LLM connection
 or run a search. Step 2 exists to catch that early.
 
-**Step 4 — create the AI tier LLM connection (needed for `ai`)**
+**Step 4 — create the AI Tier LLM connection (needed for `ai`)**
 
 `apply CDTSM` works as soon as the endpoint is saved. The `ai` command
 additionally needs a named LLM connection:
 
-1. In **Connections**, click **+ Connection** → **LLM** → **Splunk AI tier LLM**
+1. In **Connections**, click **+ Connection** → **LLM** → **Splunk AI Tier LLM**
    (it reads *Setup required* and starts endpoint setup instead if Step 3 was
    skipped)
 2. Pick the model and save
 
 Creating or testing this connection is the first operation that actually calls
 SLIM: the app mints a Splunk interactive token, calls `chat/models` on the saved
-endpoint, and resolves the model ID. In an AI tier deployment that catalog holds
+endpoint, and resolves the model ID. In an AI Tier deployment that catalog holds
 two Splunk-hosted models:
 
 | Model | ID |
@@ -2657,7 +2657,7 @@ No endpoint has been saved yet. Complete Step 3.
 
 **`Could not resolve model_id for model '<m>' via AI Tier's chat/models endpoint`**
 
-The requested model is not in the AI tier catalog. Compare it against the two
+The requested model is not in the AI Tier catalog. Compare it against the two
 supported model IDs in Step 4. `test_internal_splunk_authenticated.sh` confirms
 whether an authenticated `chat/models` call succeeds at all.
 
@@ -2729,7 +2729,7 @@ Use the guide that matches the failing layer:
   [Troubleshooting with Events and Status](../splunk-ai-operator-docs/troubleshooting.md)
 - Splunk AI Assistant installation or SAIA connectivity:
   [Troubleshooting the App](#troubleshooting-the-app)
-- Splunk AI Toolkit installation, AITK onboarding to AI tier, or SLIM connectivity:
+- Splunk AI Toolkit installation, AITK onboarding to AI Tier, or SLIM connectivity:
   [Troubleshooting the Toolkit App](#troubleshooting-the-toolkit-app)
 
 The installer guide is the source of truth for operational commands. Keep
@@ -2916,4 +2916,4 @@ sudo k0s start
 
 **Version:** 3.0
 **Last Updated:** April 2026
-**Maintainer:** Splunk AI tier Team
+**Maintainer:** Splunk AI Tier Team

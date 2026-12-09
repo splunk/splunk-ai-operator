@@ -18,4 +18,4 @@ Facts to look up. Version and hardware tables appear the same way everywhere on 
 | [Images and bill of materials](images-bom.md) | Mirror images and review components |
 | [Operator API](operator-api.md) | Read the `AIPlatform` and `AIService` resources |
 | [Release notes](release-notes.md) | See what changed in each release |
-| [Glossary](glossary.md) | Look up AI tier terms |
+| [Glossary](glossary.md) | Look up AI Tier terms |
