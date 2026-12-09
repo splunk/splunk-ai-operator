@@ -144,7 +144,7 @@ node count to get the cluster total.
 | GPU Worker — choose **one** option: | | | | | |
 | ↳ L40S (`g6e.12xlarge`) | 48 vCPU | 384 GiB | 500 GB | **2 nodes minimum** | 4× NVIDIA L40S/node, 48 GB VRAM/GPU (192 GB/node, 384 GB total across 2 nodes) · equivalent to AWS EC2 `g6e.12xlarge` (48 vCPUs, 384 GiB RAM, 4× L40S) **per node** |
 | ↳ H100 (`p5.4xlarge`) | 16 vCPU | 256 GiB | 500 GB | **2 nodes minimum** | 1× NVIDIA H100/node, 80 GB HBM3/GPU (160 GB total across 2 nodes) · equivalent to AWS EC2 `p5.4xlarge` (16 vCPUs, 256 GiB RAM, 1× H100) **per node** |
-| ↳ RTX PRO 6000 Blackwell (Ubuntu 24.04 only) | 64 vCPU | 256 GiB | 500 GB | **1 node minimum** | 2× NVIDIA RTX PRO 6000 Blackwell/node, 96 GB VRAM/GPU (192 GB total) |
+| ↳ RTX PRO 6000 Blackwell (Ubuntu 24.04 only) | 64 vCPU | 256 GiB | 500 GB | **2 GPUs required (1 node)** | 2× NVIDIA RTX PRO 6000 Blackwell/node, 96 GB VRAM/GPU (192 GB total) |
 
 **Ports to open between nodes:**
 
