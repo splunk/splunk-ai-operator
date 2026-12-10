@@ -427,13 +427,13 @@ catalog-build: opm ## Build a catalog image.
 catalog-push: ## Push a catalog image.
 	$(MAKE) docker-push IMG=$(CATALOG_IMG)
 
+# Install the ginkgo CLI at the version that go.mod requires. Do not use
+# "go get" or "@latest" here: they change go.mod, and a newer ginkgo can need
+# a newer Go than the Dockerfile builder image.
 .PHONY: setup/ginkgo
 setup/ginkgo:
 	@echo Installing ginkgo
-	@go get github.com/onsi/ginkgo/v2
-	@go install -mod=mod github.com/onsi/ginkgo/v2/ginkgo@latest
-	@echo Installing gomega
-	@go get github.com/onsi/gomega/...
+	@go install github.com/onsi/ginkgo/v2/ginkgo@$$(go list -m -f '{{.Version}}' github.com/onsi/ginkgo/v2)
 
 ##@ Helm Charts
 
