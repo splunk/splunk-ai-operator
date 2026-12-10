@@ -78,8 +78,12 @@ eval "$(extract_function openshift_endpoint_host)"
 eval "$(extract_function openshift_decode_base64)"
 eval "$(extract_function openshift_configured_ai_nodes)"
 eval "$(extract_function openshift_allow_http_route)"
-eval "$(extract_function openshift_wait_for_insecure_registry)"
+eval "$(extract_function openshift_wait_for_machine_config)"
 eval "$(extract_function configure_openshift_insecure_endpoints)"
+eval "$(extract_function splunk_release_signing_public_key)"
+eval "$(extract_function ai_pod_image_repository)"
+eval "$(extract_function render_ai_pod_image_signature_policies)"
+eval "$(extract_function configure_ai_pod_image_signature_policy)"
 eval "$(extract_function preflight_check_insecure_registry_policy)"
 eval "$(extract_function prepare_airgap_registry_auth_file)"
 eval "$(extract_function object_store_auth_looks_like_placeholder)"
@@ -335,6 +339,7 @@ _run_validate_image_config() (
   SLIM_API_IMAGE="${slim_image}"
   SPLUNK_IMAGE="splunk:v1"
   MODEL_VERSION="model-v1"
+  IMAGE_VERIFY_SIGNATURES="${3:-true}"
   validate_scale_factor_config() { return 0; }
   openshift_slim_feature_enabled() { [[ "${slim_enabled}" == "true" ]]; }
   log() { :; }
@@ -347,6 +352,8 @@ echo "OpenShift SLIM image validation"
 assert_rc "SAIA-only config does not require a SLIM image" 0 _run_validate_image_config false ""
 assert_rc "SLIM-enabled config requires images.slim.apiImage" 1 _run_validate_image_config true ""
 assert_rc "SLIM-enabled config accepts its configured image" 0 _run_validate_image_config true "slim-api:v1"
+assert_rc "images.verifySignatures accepts false" 0 _run_validate_image_config false "" false
+assert_rc "images.verifySignatures rejects a value that is not true or false" 1 _run_validate_image_config false "" yes
 
 _mutable_image_warnings() (
   SLIM_API_IMAGE="$1"
@@ -1819,6 +1826,132 @@ _run_ns_hec_update() (
 assert_eq "HEC updates merge only the already-encoded token into the existing Secret" \
   '{"data":{"hec_token":"dGVzdC1oZWM="}}' "$(_run_ns_hec_update writable 2>&1)"
 assert_rc "HEC updates propagate Secret write failures" 23 _run_ns_hec_update denied
+
+echo "OpenShift AI Pod image signature policy"
+_load_verify_signatures_setting() (
+  local verify_signatures="$1" tmp config
+  tmp=$(mktemp -d)
+  config="${tmp}/config.yaml"
+  printf 'images:\n  registry: ""\n' > "${config}"
+  [[ "${verify_signatures}" == "omitted" ]] || \
+    printf '  verifySignatures: %s\n' "${verify_signatures}" >> "${config}"
+  yq() { "${REAL_YQ}" "$@"; }
+  oc() { printf '%s\n' "apps.example.com"; }
+  CONFIG_FILE="${config}"
+  QUALIFIED_RAY_RUNTIME_VERSION="2.56.0"
+  QUALIFIED_OPENSHIFT_MINOR="4.21"
+  AIRGAP_MODE="false"
+  load_config
+  printf '%s\n' "${IMAGE_VERIFY_SIGNATURES}"
+  rm -rf "${tmp}"
+)
+assert_eq "load_config defaults omitted verifySignatures to true" "true" \
+  "$(_load_verify_signatures_setting omitted)"
+assert_eq "load_config preserves explicit verifySignatures false" "false" \
+  "$(_load_verify_signatures_setting false)"
+
+assert_eq "image repository drops the tag" "docker.io/splunk/ai-tier-saia-api" \
+  "$(ai_pod_image_repository docker.io/splunk/ai-tier-saia-api:v1.0)"
+assert_eq "image repository drops the digest" "registry.example.com:5000/splunk/splunk-ai-operator" \
+  "$(ai_pod_image_repository registry.example.com:5000/splunk/splunk-ai-operator@sha256:0123abcd)"
+assert_eq "image repository expands a Docker Hub short name" "docker.io/splunk/ai-tier-ray-head" \
+  "$(ai_pod_image_repository splunk/ai-tier-ray-head:v1.0)"
+assert_eq "image repository normalizes index.docker.io" "docker.io/splunk/ai-tier-ray-worker" \
+  "$(ai_pod_image_repository index.docker.io/splunk/ai-tier-ray-worker:v1.0)"
+assert_eq "image repository keeps a registry port when there is no tag" "registry.example.com:5000/splunk/x" \
+  "$(ai_pod_image_repository registry.example.com:5000/splunk/x)"
+
+# Args: images.registry, prefix of each AI Pod image, SLIM image (optional).
+_render_signature_policies() (
+  local prefix="$2"
+  IMAGE_REGISTRY="$1"
+  OPERATOR_IMAGE="${prefix}splunk-ai-operator:v1.0"
+  RAY_HEAD_IMAGE="${prefix}ai-tier-ray-head:v1.0"
+  RAY_WORKER_IMAGE="${prefix}ai-tier-ray-worker:v1.0"
+  SAIA_API_IMAGE="${prefix}ai-tier-saia-api:v1.0"
+  SAIA_API_V2_IMAGE="${prefix}ai-tier-saia-api-v2:v1.0"
+  SAIA_DATALOADER_IMAGE="${prefix}ai-tier-saia-data-loader:v1.0"
+  SLIM_API_IMAGE="${3-${prefix}ai-tier-slim-service:v1.0}"
+  render_ai_pod_image_signature_policies
+)
+release_policies=$(_render_signature_policies "" "docker.io/splunk/")
+assert_eq "release defaults give one policy for each of the seven AI Pod images" \
+  "splunk-ai-pod-operator splunk-ai-pod-ray-head splunk-ai-pod-ray-worker splunk-ai-pod-saia-api splunk-ai-pod-saia-api-v2 splunk-ai-pod-saia-data-loader splunk-ai-pod-slim-service" \
+  "$(jq -r '[.items[].metadata.name] | join(" ")' <<< "${release_policies}")"
+assert_eq "release policies cover only the Splunk AI Pod repositories" \
+  "docker.io/splunk/splunk-ai-operator docker.io/splunk/ai-tier-ray-head docker.io/splunk/ai-tier-ray-worker docker.io/splunk/ai-tier-saia-api docker.io/splunk/ai-tier-saia-api-v2 docker.io/splunk/ai-tier-saia-data-loader docker.io/splunk/ai-tier-slim-service" \
+  "$(jq -r '[.items[].spec.scopes[]] | join(" ")' <<< "${release_policies}")"
+assert_eq "release policies trust only the Splunk release public key" "true" \
+  "$(jq -r '[.items[].spec.policy.rootOfTrust | .policyType == "PublicKey" and (.publicKey | keys) == ["keyData"]] | all' <<< "${release_policies}")"
+assert_eq "release policies carry the embedded Splunk release key" "$(splunk_release_signing_public_key)" \
+  "$(jq -r '.items[0].spec.policy.rootOfTrust.publicKey.keyData' <<< "${release_policies}" | base64 -d)"
+assert_eq "release policies accept only a signature that names the same Splunk repository" "true" \
+  "$(jq -r '[.items[].spec | .policy.signedIdentity == {matchPolicy: "ExactRepository", exactRepository: {repository: .scopes[0]}}] | all' <<< "${release_policies}")"
+assert_eq "policies carry the installer ownership labels" "true" \
+  "$(jq -r '[.items[].metadata.labels | .["app.kubernetes.io/managed-by"] == "splunk-ai-installer" and .["app.kubernetes.io/component"] == "image-signature-policy"] | all' <<< "${release_policies}")"
+assert_eq "internal-registry copies need a signature that names the Splunk Docker Hub repository" \
+  "registry.example.com:5000/ai/ai-tier-saia-api ExactRepository docker.io/splunk/ai-tier-saia-api" \
+  "$(_render_signature_policies "" "registry.example.com:5000/ai/" | jq -r '.items[] | select(.metadata.name == "splunk-ai-pod-saia-api") | .spec as $s | "\($s.scopes[0]) \($s.policy.signedIdentity.matchPolicy) \($s.policy.signedIdentity.exactRepository.repository)"')"
+assert_eq "images.registry prefixes short names before the policy scope is set" \
+  "registry.example.com:5000/splunk/ai-tier-ray-head docker.io/splunk/ai-tier-ray-head" \
+  "$(_render_signature_policies "registry.example.com:5000" "splunk/" | jq -r '.items[] | select(.metadata.name == "splunk-ai-pod-ray-head") | "\(.spec.scopes[0]) \(.spec.policy.signedIdentity.exactRepository.repository)"')"
+assert_eq "an empty SLIM image gives no SLIM policy" "6" \
+  "$(_render_signature_policies "" "docker.io/splunk/" "" | jq -r '.items | length')"
+
+# Args: verifySignatures, existing installer policy names, oc apply result word.
+_exercise_signature_policy() (
+  # Stub variables have their own names: the function under test declares
+  # local variables (existing, name), and bash scope would hide test values.
+  local verify="$1" stub_existing="$2" stub_apply_result="$3" tmp trace rc=0
+  tmp=$(mktemp -d)
+  trace="${tmp}/trace"
+  : > "${trace}"
+  IMAGE_VERIFY_SIGNATURES="${verify}"
+  IMAGE_REGISTRY=""
+  OPERATOR_IMAGE="docker.io/splunk/splunk-ai-operator:v1.0"
+  RAY_HEAD_IMAGE="docker.io/splunk/ai-tier-ray-head:v1.0"
+  RAY_WORKER_IMAGE="docker.io/splunk/ai-tier-ray-worker:v1.0"
+  SAIA_API_IMAGE="docker.io/splunk/ai-tier-saia-api:v1.0"
+  SAIA_API_V2_IMAGE="docker.io/splunk/ai-tier-saia-api-v2:v1.0"
+  SAIA_DATALOADER_IMAGE="docker.io/splunk/ai-tier-saia-data-loader:v1.0"
+  SLIM_API_IMAGE="docker.io/splunk/ai-tier-slim-service:v1.0"
+  CONFIG_FILE="${tmp}/config.yaml"
+  log() { :; }
+  warn() { :; }
+  openshift_configured_ai_nodes() { printf '%s\n' worker-a; }
+  openshift_wait_for_machine_config() { printf 'wait %s\n' "$3" >> "${trace}"; }
+  oc() {
+    case "$1 $2" in
+      'get clusterimagepolicies.config.openshift.io') printf '%s' "${stub_existing}" ;;
+      'get node') printf '%s' "rendered-worker-1" ;;
+      'apply -f')
+        jq -r '.items[].metadata.name' > "${tmp}/applied"
+        printf 'apply %s\n' "$(wc -l < "${tmp}/applied" | tr -d '[:space:]')" >> "${trace}"
+        while IFS= read -r stub_name; do
+          printf 'clusterimagepolicy.config.openshift.io/%s %s\n' "${stub_name}" "${stub_apply_result}"
+        done < "${tmp}/applied"
+        ;;
+      'delete clusterimagepolicies.config.openshift.io') printf 'delete %s\n' "$3" >> "${trace}" ;;
+      *) return 1 ;;
+    esac
+  }
+  configure_ai_pod_image_signature_policy || rc=$?
+  printf 'rc=%s\n' "${rc}" >> "${trace}"
+  tr '\n' ';' < "${trace}"
+  rm -rf "${tmp}"
+)
+assert_eq "default install applies all policies, removes a stale one and waits for the nodes" \
+  "apply 7;delete splunk-ai-pod-old;wait AI Pod image signature policy;rc=0;" \
+  "$(_exercise_signature_policy true $'splunk-ai-pod-operator\nsplunk-ai-pod-old\n' created)"
+assert_eq "an unchanged policy set does not wait for a node update" \
+  "apply 7;rc=0;" "$(_exercise_signature_policy true "" unchanged)"
+assert_eq "verifySignatures false removes the installer policies" \
+  "delete splunk-ai-pod-operator;delete splunk-ai-pod-ray-head;wait AI Pod image signature policy;rc=0;" \
+  "$(_exercise_signature_policy false $'splunk-ai-pod-operator\nsplunk-ai-pod-ray-head\n' created)"
+assert_eq "verifySignatures false with no policies changes nothing" \
+  "rc=0;" "$(_exercise_signature_policy false "" created)"
+assert_eq "normal install applies the image signature policy before preflight and workloads" "true" \
+  "$(awk '/^main_install\(\)/,/^}/' "${SCRIPT}" | awk '/configure_openshift_insecure_endpoints/{i=NR} /configure_ai_pod_image_signature_policy/{p=NR} /preflight_checks/{f=NR} END{print (i && p && f && i < p && p < f) ? "true" : "false"}')"
 
 echo
 echo "Results: ${PASS} passed, ${FAIL} failed"

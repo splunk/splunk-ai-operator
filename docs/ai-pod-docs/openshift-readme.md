@@ -541,6 +541,7 @@ air-gapped deployment.
 |---|---|---|
 | `images.registry` | empty | Optional registry prefix for short image names |
 | `images.registryInsecure` | `true` | Enables plain-HTTP pulls from `images.registry`. Set `false` for Amazon ECR, Docker Hub, Harbor, or another trusted HTTPS registry. |
+| `images.verifySignatures` | `true` | Applies one `ClusterImagePolicy` for each Splunk AI Pod image (operator, Ray, SAIA, SLIM). OpenShift then runs only images with a valid Splunk release signature. Set `false` only for unsigned test builds. |
 | `images.operator.image` | `docker.io/splunk/splunk-ai-operator:v1.0` | Splunk AI Operator |
 | `images.ray.headImage` | `docker.io/splunk/ai-tier-ray-head:v1.0` | Ray head runtime |
 | `images.ray.workerImage` | `docker.io/splunk/ai-tier-ray-worker:v1.0` | Ray GPU worker runtime |
@@ -718,6 +719,11 @@ installation. It mirrors:
 The customer must provide separately:
 
 - every application image configured under `images.*` in the internal registry
+- for each Splunk AI Pod image, when `images.verifySignatures` is `true`: the
+  signature tag `sha256-<digest>.sig` in the same internal repository, with the
+  digest unchanged. OpenShift verifies the manifest that each node pulls, so for
+  a multi-platform image copy all platforms and the signature tag of each
+  platform manifest
 - object-store and registry credentials
 - model weights, unless the installer machine can download missing models
 

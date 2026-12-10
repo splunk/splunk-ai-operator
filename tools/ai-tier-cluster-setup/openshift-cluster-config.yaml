@@ -56,6 +56,13 @@ images:
   # to OpenShift's insecureRegistries, and disables destination TLS verification
   # during an air-gap oc-mirror import.
   registryInsecure: true
+  # Default true. The installer applies one ClusterImagePolicy for each Splunk
+  # AI Pod image (operator, Ray, SAIA, SLIM), so OpenShift runs only images with
+  # a valid Splunk release signature. In an internal registry, keep each image
+  # digest and copy its signature tags (sha256-<digest>.sig, also the tag of
+  # each platform manifest of a multi-platform image) with the image.
+  # Set false only for unsigned test builds; the installer then removes the policies.
+  verifySignatures: true
 
   operator:
     image: "docker.io/splunk/splunk-ai-operator:v1.0"

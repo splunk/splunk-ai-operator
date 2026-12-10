@@ -346,6 +346,9 @@ ${yq_err}"
   # Set false for ECR, Docker Hub, Harbor, or any HTTPS registry.
   IMAGE_REGISTRY_INSECURE="$(yq eval '.images.registryInsecure' "$CONFIG_FILE" 2>/dev/null || echo "true")"
   [[ -z "${IMAGE_REGISTRY_INSECURE}" || "${IMAGE_REGISTRY_INSECURE}" == "null" ]] && IMAGE_REGISTRY_INSECURE="true"
+  # Default "true": OpenShift runs only AI Pod images with a valid Splunk signature.
+  IMAGE_VERIFY_SIGNATURES="$(yq eval '.images.verifySignatures' "$CONFIG_FILE" 2>/dev/null || echo "true")"
+  [[ -z "${IMAGE_VERIFY_SIGNATURES}" || "${IMAGE_VERIFY_SIGNATURES}" == "null" ]] && IMAGE_VERIFY_SIGNATURES="true"
   OPERATOR_IMAGE=$(yq eval '.images.operator.image // ""' "${CONFIG_FILE}" 2>/dev/null || echo "")
   RAY_HEAD_IMAGE=$(yq eval '.images.ray.headImage // ""' "${CONFIG_FILE}" 2>/dev/null || echo "")
   RAY_WORKER_IMAGE=$(yq eval '.images.ray.workerImage // ""' "${CONFIG_FILE}" 2>/dev/null || echo "")
@@ -551,9 +554,10 @@ openshift_allow_http_route() {
 }
 
 # Wait until each configured AI-tier node has applied the newly rendered
-# MachineConfig containing the insecure-registry policy.
-openshift_wait_for_insecure_registry() {
-  local config_file="$1" before_file="$2"
+# MachineConfig that contains a changed cluster image setting. The optional
+# label names that setting in the log; the default is the insecure-registry policy.
+openshift_wait_for_machine_config() {
+  local config_file="$1" before_file="$2" label="${3:-}"
   local timeout_seconds="${OPENSHIFT_REGISTRY_CONFIG_TIMEOUT:-2700}"
   local elapsed=0 interval=15 node before current desired state pending
 
@@ -571,16 +575,16 @@ openshift_wait_for_insecure_registry() {
     done < <(openshift_configured_ai_nodes "${config_file}")
 
     if [[ -z "${pending}" ]]; then
-      log "  ✓ Insecure-registry policy is active on all configured AI-tier nodes"
+      log "  ✓ ${label:-Insecure-registry policy} is active on all configured AI-tier nodes"
       return 0
     fi
     (( elapsed == 0 || elapsed % 60 == 0 )) \
-      && log "  Waiting for insecure-registry policy on: ${pending} (${elapsed}s/${timeout_seconds}s)"
+      && log "  Waiting for ${label:-insecure-registry policy} on: ${pending} (${elapsed}s/${timeout_seconds}s)"
     sleep "${interval}"
     elapsed=$((elapsed + interval))
   done
 
-  warn "Timed out waiting for insecure-registry configuration on: ${pending}"
+  warn "Timed out waiting for ${label:-insecure-registry configuration} on: ${pending}"
   return 1
 }
 
@@ -616,7 +620,7 @@ configure_openshift_insecure_endpoints() {
       changed="true"
       log "  ✓ Added ${registry_host} to OpenShift insecureRegistries"
       if [[ -s "${before_file}" ]]; then
-        openshift_wait_for_insecure_registry "${config_file}" "${before_file}" || {
+        openshift_wait_for_machine_config "${config_file}" "${before_file}" || {
           rm -f "${before_file}"
           return 1
         }
@@ -632,6 +636,144 @@ configure_openshift_insecure_endpoints() {
   fi
 
   [[ "${changed}" == "true" ]] || log "  ✓ Insecure endpoint configuration already matches the cluster"
+}
+
+# Splunk signs the AI Pod release images with this production public key
+# (RSA 4096, SPKI SHA-256
+# e95c18590701d61869f9e9c1ae1e7d2921a2c108e6c840a0b8e3ed07356392fa).
+# Verification is by key only; the signatures are not in a transparency log.
+splunk_release_signing_public_key() {
+  cat <<'PEM'
+-----BEGIN PUBLIC KEY-----
+MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAnQi0COAQC5XgALFAyTW3
+JXiHvXJLIFKK+LKS8iVo0Ec2tsABJ5usp5yCYTENJHoS1fLC5XcY5nyM4fqxjWJK
+3FqDa/inWkryNgpW8Mx5LhjGiIxiBiMnONFh0cZNctbQ7mNTBZgisiwThDTOovtW
+660MCCeZdPAMdSHaDym7GWAQi1tVWMioI2r9s5DUbwbzK5z9z/HZuX9Su2KJxxG6
+TagdZB6EyhkdyV/LR1ud5R/5P2ouRt/DpIj/iSRnkTV28wDRSf//QR75SiyDW2zo
+ph5MmkD88H5aTw22cJ35sFo3S+NLxakrQZzyH1G4oY6vpQ8h0hMYJ9zAJZxA/kzN
+mLZ/V4QVj8tkJaj7igcOKpfatQUu7n6HapCLhoNAcrnDskf23V4PxUJ+MIAN2vwP
+SUMTI2rKrEPpilAKup4l7EsxX2Dm73umh/xyWaKlpw8kAsB9dLuSj3gnh/k3SX6q
+wWkQASkbjBRe+iPrkVcRNfOvIHp/bg8kd5q4JwEIDh4x/JEf/l6zLpEar8hh2dSW
+VbbHBd5Xo9Ge5BjwXOcoDhvUQqNJdLBJruhvhn7Ogy5Paw5TGhdawfjxT2yXeqbE
+Juv6qdo/mSimkpR8lkQT7OsfAQbCPeyFvZKb22hXj6tCTVJncwCJLe/FBdXJhRep
+Y6NEdmKZLGodXv4zLNVr7SkCAwEAAQ==
+-----END PUBLIC KEY-----
+PEM
+}
+
+# Print the repository of an image reference without its tag or digest, in the
+# fully expanded form that OpenShift image policies match (docker.io/<name>).
+ai_pod_image_repository() {
+  local name="${1%%@*}" first
+  [[ "${name##*/}" == *:* ]] && name="${name%:*}"
+  first="${name%%/*}"
+  if [[ "${name}" != */* ]]; then
+    name="docker.io/library/${name}"
+  elif [[ "${first}" == "index.docker.io" ]]; then
+    name="docker.io/${name#*/}"
+  elif [[ "${first}" != *.* && "${first}" != *:* && "${first}" != "localhost" ]]; then
+    name="docker.io/${name}"
+  fi
+  printf '%s\n' "${name}"
+}
+
+# Render one ClusterImagePolicy for each Splunk AI Pod image in the
+# configuration. Each policy requires a valid signature from the Splunk release
+# key for every image in that repository. A Splunk (cosign) signature names
+# only the docker.io repository, without a tag. The default identity rules
+# (MatchRepoDigestOrExact, also used by RemapIdentity) refuse such a signature,
+# so each policy uses ExactRepository. This also accepts a copy of the image in
+# an internal registry. CRI-O still compares the signed digest with the image.
+render_ai_pod_image_signature_policies() {
+  local key_data component image signed_repo repo rows=""
+  key_data=$(splunk_release_signing_public_key | base64 | tr -d '\n')
+  while IFS='|' read -r component image signed_repo; do
+    [[ -n "${image}" && "${image}" != "null" ]] || continue
+    repo=$(ai_pod_image_repository "$(build_image_url "${IMAGE_REGISTRY}" "${image}")")
+    rows+="${component}|${repo}|${signed_repo}"$'\n'
+  done <<EOF
+operator|${OPERATOR_IMAGE}|docker.io/splunk/splunk-ai-operator
+ray-head|${RAY_HEAD_IMAGE}|docker.io/splunk/ai-tier-ray-head
+ray-worker|${RAY_WORKER_IMAGE}|docker.io/splunk/ai-tier-ray-worker
+saia-api|${SAIA_API_IMAGE}|docker.io/splunk/ai-tier-saia-api
+saia-api-v2|${SAIA_API_V2_IMAGE}|docker.io/splunk/ai-tier-saia-api-v2
+saia-data-loader|${SAIA_DATALOADER_IMAGE}|docker.io/splunk/ai-tier-saia-data-loader
+slim-service|${SLIM_API_IMAGE}|docker.io/splunk/ai-tier-slim-service
+EOF
+  printf '%s' "${rows}" | jq -R -s -c --arg key "${key_data}" '
+    [split("\n")[] | select(length > 0) | split("|")
+     | {component: .[0], repo: .[1], signed: .[2]}]
+    | {apiVersion: "v1", kind: "List", items: map(
+        {apiVersion: "config.openshift.io/v1", kind: "ClusterImagePolicy",
+         metadata: {name: ("splunk-ai-pod-" + .component),
+           labels: {"app.kubernetes.io/managed-by": "splunk-ai-installer",
+                    "app.kubernetes.io/component": "image-signature-policy"}},
+         spec: {scopes: [.repo],
+           policy: {rootOfTrust: {policyType: "PublicKey",
+                                  publicKey: {keyData: $key}},
+                    signedIdentity: {matchPolicy: "ExactRepository",
+                                     exactRepository: {repository: .signed}}}}})}'
+}
+
+# Apply the AI Pod image signature policies when images.verifySignatures is
+# true (the default), and remove the installer-owned policies that the
+# configuration does not need. CRI-O then rejects an AI Pod image without a
+# valid Splunk release signature (PSB SEC-SW-APPDTCT, CRA Annex I 2(f)). The
+# Machine Config Operator reloads CRI-O on each node; it does not drain nodes.
+configure_ai_pod_image_signature_policy() {
+  local selector="app.kubernetes.io/managed-by=splunk-ai-installer,app.kubernetes.io/component=image-signature-policy"
+  local desired='{"items":[]}' wanted existing name output before_file node current changed="false"
+
+  if [[ "${IMAGE_VERIFY_SIGNATURES:-true}" == "true" ]]; then
+    desired=$(render_ai_pod_image_signature_policies) || return 1
+  fi
+  wanted=$(printf '%s' "${desired}" | jq -r '.items[].metadata.name')
+  existing=$(oc get clusterimagepolicies.config.openshift.io -l "${selector}" \
+    -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null || true)
+  if [[ -z "${wanted}" && -z "${existing}" ]]; then
+    log "  Image signature verification is off (images.verifySignatures=false)"
+    return 0
+  fi
+
+  before_file=$(mktemp "${TMPDIR:-/tmp}/openshift-image-policy.XXXXXX")
+  while IFS= read -r node; do
+    [[ -n "${node}" ]] || continue
+    current=$(oc get node "${node}" -o jsonpath='{.metadata.annotations.machineconfiguration\.openshift\.io/currentConfig}' 2>/dev/null || true)
+    printf '%s=%s\n' "${node}" "${current}" >> "${before_file}"
+  done < <(openshift_configured_ai_nodes "${CONFIG_FILE}")
+
+  if [[ -n "${wanted}" ]]; then
+    output=$(printf '%s' "${desired}" | oc apply -f - 2>&1) || {
+      warn "Cannot apply the AI Pod image signature policies: ${output}"
+      rm -f "${before_file}"
+      return 1
+    }
+    grep -Eq ' (created|configured)$' <<< "${output}" && changed="true"
+  fi
+  while IFS= read -r name; do
+    [[ -n "${name}" ]] || continue
+    grep -qxF "${name}" <<< "${wanted}" && continue
+    oc delete clusterimagepolicies.config.openshift.io "${name}" --ignore-not-found >/dev/null || {
+      warn "Cannot remove the image signature policy ${name}"
+      rm -f "${before_file}"
+      return 1
+    }
+    changed="true"
+    log "  ✓ Removed image signature policy ${name}"
+  done <<< "${existing}"
+
+  if [[ "${changed}" == "true" ]]; then
+    [[ -n "${wanted}" ]] && log "  ✓ Applied the AI Pod image signature policies: $(printf '%s' "${wanted}" | tr '\n' ' ')"
+    if [[ -s "${before_file}" ]]; then
+      openshift_wait_for_machine_config "${CONFIG_FILE}" "${before_file}" "AI Pod image signature policy" || {
+        rm -f "${before_file}"
+        return 1
+      }
+    fi
+  else
+    log "  ✓ AI Pod image signature policies already match the cluster"
+  fi
+  rm -f "${before_file}"
 }
 
 # Build the oc-mirror auth file used by the unified air-gap command. It merges
@@ -851,6 +993,8 @@ validate_image_config() {
       err "REQUIRED: images.slim.apiImage must be set in config when the 'slim' feature is enabled"
   fi
   [[ -z "$SPLUNK_IMAGE"          || "$SPLUNK_IMAGE"          == "null" ]] && err "REQUIRED: images.splunk.image must be set in config"
+  [[ "${IMAGE_VERIFY_SIGNATURES:-true}" == "true" || "${IMAGE_VERIFY_SIGNATURES:-true}" == "false" ]] \
+    || err "images.verifySignatures must be true or false"
   [[ -z "$MODEL_VERSION"         || "$MODEL_VERSION"         == "null" ]] && { MODEL_VERSION="v0.3.14-36-g1549f5a"; log "Using default MODEL_VERSION: $MODEL_VERSION"; }
   warn_on_mutable_image_tags
   log "✓ Image configuration validated"
@@ -4253,6 +4397,8 @@ main_install() {
 
   configure_openshift_insecure_endpoints "${CONFIG_FILE}" \
     || err "Could not configure OpenShift insecure registry/object-store access"
+  configure_ai_pod_image_signature_policy \
+    || err "Could not configure the AI Pod image signature policy"
 
   phase_start "Preflight"
   step_start "Preflight checks"
