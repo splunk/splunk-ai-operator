@@ -27,6 +27,10 @@ on:
 jobs:
   build-and-push-images:
     runs-on: ubuntu-latest
+    outputs:
+      image_digest: ${{ steps.build.outputs.digest }}
+      image_tag: ${{ steps.version.outputs.image_tag }}
+      source_revision: ${{ steps.source.outputs.revision }}
     permissions:
       contents: read
       packages: write
@@ -130,6 +134,10 @@ jobs:
           subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+
+      - name: Record the source revision
+        id: source
+        run: printf 'revision=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   package:
     runs-on: ubuntu-latest
@@ -365,6 +373,23 @@ jobs:
           echo "  oci://ghcr.io/${{ github.repository_owner }}/charts/splunk-ai-operator:${VERSION}"
           echo "  oci://ghcr.io/${{ github.repository_owner }}/charts/splunk-ai-platform:${VERSION}"
 
+      - name: Record the published Docker Hub image
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.image_tag }}
+          IMAGE_TAG: ${{ needs.build-and-push-images.outputs.image_tag }}
+          IMAGE_DIGEST: ${{ needs.build-and-push-images.outputs.image_digest }}
+          SOURCE_REVISION: ${{ needs.build-and-push-images.outputs.source_revision }}
+        run: |
+          if [[ -z "$IMAGE_TAG" || "$IMAGE_TAG" != "$RELEASE_TAG" ]]; then
+            echo "Published image tag does not match the release tag." >&2
+            exit 1
+          fi
+          jq -en --arg image "docker.io/splunk/splunk-ai-operator:$IMAGE_TAG" \
+            --arg digest "$IMAGE_DIGEST" --arg revision "$SOURCE_REVISION" \
+            'select(($digest | test("^sha256:[0-9a-f]{64}$")) and
+                    ($revision | test("^[0-9a-f]{40}$")))
+             | {image: $image, digest: $digest, revision: $revision}' > dist/dockerhub-image.json
+
       - name: Create or Update GitHub Release
         uses: softprops/action-gh-release@26994186c0ac3ef5cae75ac16aa32e8153525f77 # v1
         with:
@@ -377,6 +402,7 @@ jobs:
             dist/bom-v${{ steps.version.outputs.version }}.json
             dist/bom-v${{ steps.version.outputs.version }}.txt
             dist/sbom-operator-v${{ steps.version.outputs.version }}.cyclonedx.json
+            dist/dockerhub-image.json
           generate_release_notes: true
           draft: false
           prerelease: false
