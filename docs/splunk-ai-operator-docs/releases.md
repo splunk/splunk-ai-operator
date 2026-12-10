@@ -104,7 +104,9 @@ Hub image reference, the build digest, and the source commit.
 The GitLab pull mirror starts a signing job when it receives a protected
 version tag, such as `v1.0.2` or `v1.0.2-rc.1`. The job waits for the release
 asset, matches its source commit to the mirrored tag, and checks the Docker Hub
-digest before signing and verifying the Docker Hub image.
+digest. Then it signs and verifies that digest and, when the digest is an index,
+each platform image manifest in it. OpenShift checks the signature of the
+platform manifest that a node pulls, not the signature of the index.
 
 Enable pipelines for mirrored updates and protect the `v*` tags. Grant the
 mirror project production Docker signing for protected refs. Configure the
