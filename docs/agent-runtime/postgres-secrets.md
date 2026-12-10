@@ -59,13 +59,37 @@ that Secret untouched. Reconciliation still validates its six-key contract.
 Deleting the feature does not give the operator ownership of the external
 database or referenced Secret.
 
+## Verify the PostgreSQL server certificate
+
+For a CloudNativePG Service in the AIService namespace, the operator follows
+the Service's Cluster owner and reads `status.certificates.serverCASecret`.
+Use a Service DNS name covered by the server certificate in both `PG_HOST`
+and `DATABASE_URL`. The operator needs read access to CloudNativePG Clusters.
+
+For an existing PostgreSQL server, store the server's issuing CA bundle under
+`ca.crt` in a Secret in the AIService namespace. Annotate the existing connection
+Secret to point to that CA. This takes precedence over CloudNativePG discovery
+and also works for a database in a different namespace:
+
+```sh
+kubectl -n ai-platform create secret generic customer-postgres-ca --from-file=ca.crt=postgres-ca.pem
+kubectl -n ai-platform annotate secret mltk-postgres-conn \
+  ai.splunk.com/checkpoint-ca-secret=customer-postgres-ca
+```
+
+When a CA is selected, both the schema Job and Runtime mount only its public
+`ca.crt` key and use `verify-full`, so the connection host must match the
+certificate. For an external host without a CA reference, existing TLS
+settings remain in effect. The operator leaves the CA and connection Secrets
+under their existing ownership.
+
 ## Validation and migration
 
 Admission and reconciliation reject PostgreSQL connection keys in AgentRuntime
 feature env and direct AIService env, including empty values and libpq aliases
 such as `PGPASSWORD`, `PGHOST`, `PGDATABASE`, `PGPASSFILE` and `PGSERVICE`.
 Optional non-credential settings such as `PG_SSLMODE` and `PGSSLMODE` remain
-supported. The selected image contract adds no mandatory PostgreSQL TLS fields.
+supported for connections without a mounted CA.
 
 The operator requires all six Secret keys, validates URI syntax and port range,
 and compares URL and structured host/port/user/password/database values after

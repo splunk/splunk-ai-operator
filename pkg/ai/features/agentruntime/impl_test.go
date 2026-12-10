@@ -12,6 +12,7 @@ import (
 	cmmeta "github.com/cert-manager/cert-manager/pkg/apis/meta/v1"
 	monitoringv1 "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring/v1"
 	aiv1 "github.com/splunk/splunk-ai-operator/api/v1"
+	"github.com/splunk/splunk-ai-operator/pkg/ai/features/common"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
@@ -209,7 +210,7 @@ func TestAgentRuntimeReconciler_BuildsDeploymentServiceAndHPA(t *testing.T) {
 		Recorder: record.NewFakeRecorder(10),
 	}
 
-	_, err := reconciler.reconcileDeployment(context.Background(), ai)
+	_, err := reconciler.reconcileDeployment(context.Background(), ai, "")
 	require.NoError(t, err)
 	require.NoError(t, reconciler.reconcileService(context.Background(), ai))
 	require.NoError(t, reconciler.reconcileHPA(context.Background(), ai, DeploymentName(ai.Name)))
@@ -298,7 +299,9 @@ func TestAgentRuntimeReconciler_ReconcilesOnlyOwnedService(t *testing.T) {
 			err := r.reconcileService(ctx, ai)
 			require.NoError(t, c.Get(ctx, key, svc))
 			if tc.ownerUID != ai.UID {
-				require.ErrorContains(t, err, "is not controlled by")
+				var conflict *common.OwnershipConflictError
+				require.ErrorAs(t, err, &conflict)
+				require.Equal(t, before.Name, conflict.Name)
 				assert.Equal(t, before, svc)
 				return
 			}
@@ -456,7 +459,7 @@ func TestAgentRuntimeReconciler_BoundsSelectorsForLongAIServiceName(t *testing.T
 		Recorder: record.NewFakeRecorder(10),
 	}
 
-	_, err := reconciler.reconcileDeployment(context.Background(), ai)
+	_, err := reconciler.reconcileDeployment(context.Background(), ai, "")
 	require.NoError(t, err)
 	require.NoError(t, reconciler.reconcileService(context.Background(), ai))
 
