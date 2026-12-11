@@ -936,6 +936,9 @@ func Test_reconcileNginxConfigMap(t *testing.T) {
 
 	conf := cm.Data["nginx.conf"]
 	assert.NotEmpty(t, conf)
+	assert.Contains(t, conf, "method=$request_method")
+	assert.NotContains(t, conf, `"$request"`)
+	assert.NotContains(t, conf, "$request_uri")
 
 	// v2 routing: ANY path containing "/saia-api-v2/" — with or without a
 	// tenant prefix — must be sent to the v2 upstream. The regex must NOT

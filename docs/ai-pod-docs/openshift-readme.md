@@ -30,6 +30,7 @@ For the condensed installation checklist, see
   - [Verify and access the deployment](#verify-and-access-the-deployment)
 - **Configure and operate**
   - [Splunk integration and authentication](#splunk-integration-and-authentication)
+  - [Data handling and retention](./openshift-data-handling.md)
   - [Advanced topics](#advanced-topics)
   - [Default services and ports](#default-services-and-ports)
   - [Security and production considerations](#security-and-production-considerations)
@@ -324,7 +325,8 @@ Allow these flows for the selected installation and integration path:
 | User browser and Splunk Enterprise | OpenShift router on TCP 80 | Reach the supported HTTP SAIA and SLIM Routes |
 | SAIA and SLIM workloads | Bundled Splunk management service on TCP 8089 | Fetch signing keys and validate JWTs |
 | Internal OpenTelemetry collectors | Bundled Splunk HEC service on TCP 8088 | Send internal telemetry |
-| Splunk Enterprise, only when using Bring Your Own LLM | Customer OIDC token endpoint and LLM endpoint | Authenticate to and invoke the custom model provider |
+| Splunk Enterprise, only when using Bring Your Own LLM | Customer OIDC token endpoint | Obtain a token for the configured model provider |
+| SAIA v2, only when using Bring Your Own LLM | Customer-managed model endpoint | Run inference with the configured provider |
 
 The Splunk instance and the user's browser must each be able to resolve and
 reach the appropriate Route. A laptop VPN does not provide connectivity for an
@@ -1193,8 +1195,10 @@ does not change the OpenShift installation or the SAIA and SLIM endpoints.
    connection.
 5. Start a chat and confirm that it uses the customer-managed model.
 
-The Splunk host must be able to resolve and reach both the OIDC token endpoint
-and the custom LLM endpoint. This workflow is not available on cloud or
+The Splunk host must be able to resolve and reach the OIDC token endpoint.
+SAIA v2 must be able to resolve and reach the configured model endpoint. See
+[AI POD data handling](./openshift-data-handling.md#outbound-connections) for
+the data this connection can carry. This workflow is not available on cloud or
 cloud-connected stacks.
 
 ## Advanced Topics
