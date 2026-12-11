@@ -1,0 +1,52 @@
+workflow:
+  rules:
+    - if: '$CI_COMMIT_REF_PROTECTED == "true" && $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$/'
+
+sign-dockerhub:
+  image: $BUILD_IMAGE
+  timeout: 30 minutes
+  resource_group: splunk-ai-operator-sign-$CI_COMMIT_TAG
+  id_tokens:
+    CI_JOB_JWT:
+      aud:
+        - $CICD_VAULT_ADDR
+        - $SIGNING_SERVICE_ADDR
+  script:
+    - |
+      set -eu
+      image="docker.io/splunk/splunk-ai-operator:$CI_COMMIT_TAG"
+      asset="https://github.com/splunk/splunk-ai-operator/releases/download/$CI_COMMIT_TAG/dockerhub-image.json"
+      echo "Waiting for the published release digest for $image"
+      attempt=1
+      until curl --fail --silent --location --proto '=https' --proto-redir '=https' \
+        --connect-timeout 10 --max-time 20 "$asset" -o dockerhub-image.json; do
+        if [ "$attempt" -ge 45 ]; then
+          echo "Timed out waiting for $asset" >&2
+          exit 1
+        fi
+        attempt=$((attempt + 1))
+        sleep 20
+      done
+      if ! digest=$(jq -er --arg image "$image" --arg revision "$CI_COMMIT_SHA" '
+        select(.image == $image and .revision == $revision)
+        | .digest | select(type == "string" and test("^sha256:[0-9a-f]{64}$"))
+      ' dockerhub-image.json); then
+        echo "The release asset does not identify $image at $CI_COMMIT_SHA" >&2
+        exit 1
+      fi
+
+      printf '%s\n' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USER" --password-stdin docker.io
+      check_release_digest() {
+        manifest=$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$image")
+        current=$(printf '%s\n' "$manifest" | jq -er '.digest | strings')
+        if [ "$current" != "$digest" ]; then
+          echo "$image resolves to $current, expected release digest $digest" >&2
+          exit 1
+        fi
+      }
+      check_release_digest
+      published_image="${image%:*}@$digest"
+      artifact-ci verify docker "$published_image" > /dev/null 2>&1 ||
+        artifact-ci sign docker "$published_image" --upload-to-tlog
+      artifact-ci verify docker "$published_image"
+      check_release_digest

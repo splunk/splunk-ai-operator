@@ -1,4 +1,4 @@
-# Splunk AI tier (AI POD) settings for OpenShift.
+# Splunk AI Tier (AI POD) settings for OpenShift.
 # Copy this file, replace environment-specific values, and pass the copy through
 # CONFIG_FILE. Do not commit credentials.
 
@@ -16,9 +16,10 @@ openshift:
 
   # Controls the namespace-wide SCC grants for the AI workloads and Splunk AI
   # Operator. Component-specific grants for cert-manager, Local Path
-  # Provisioner, OpenTelemetry, and Splunk Operator are always applied. Set
-  # false only when the cluster administrator provides equivalent AI workload
-  # and Splunk AI Operator permissions separately.
+  # Provisioner, OpenTelemetry, and Splunk Operator are applied when deploying
+  # the corresponding component; Splunk Operator grants require splunk.enabled.
+  # Set false only when the cluster administrator provides equivalent AI
+  # workload and Splunk AI Operator permissions separately.
   grantPrivilegedSCC: "true"
 
   # auto labels every worker node; manual labels only the nodes listed below.
@@ -47,9 +48,10 @@ openshift:
 images:
   # Optional prefix for image names that are not fully qualified. The release
   # defaults below use Docker Hub and are therefore not rewritten by this
-  # value. For an air-gapped cluster, every image under images.* must already
-  # exist in the internal registry; replace each public image reference with
-  # its internal path.
+  # value. For an air-gapped cluster, images used by the selected components
+  # must already exist in the internal registry; replace their public image
+  # references with internal paths. images.splunk.* is excluded when
+  # splunk.enabled is false.
   registry: ""
   # Default true for a plain-HTTP registry. Set false for a registry using
   # trusted HTTPS; true permits plain-HTTP pulls, adds the host
@@ -65,22 +67,22 @@ images:
   verifySignatures: true
 
   operator:
-    image: "docker.io/splunk/splunk-ai-operator:v1.0"
+    image: "docker.io/splunk/splunk-ai-operator:v1.0.1"
 
   ray:
-    headImage: "docker.io/splunk/ai-tier-ray-head:v1.0"
-    workerImage: "docker.io/splunk/ai-tier-ray-worker:v1.0"
+    headImage: "docker.io/splunk/ai-tier-ray-head:v1.0.1"
+    workerImage: "docker.io/splunk/ai-tier-ray-worker:v1.0.1"
 
   weaviate:
     image: "docker.io/semitechnologies/weaviate:stable-v1.28-007846a"
 
   saia:
-    apiImage: "docker.io/splunk/ai-tier-saia-api:v1.0"
-    apiV2Image: "docker.io/splunk/ai-tier-saia-api-v2:v1.0"
-    dataLoaderImage: "docker.io/splunk/ai-tier-saia-data-loader:v1.0"
+    apiImage: "docker.io/splunk/ai-tier-saia-api:v1.0.1"
+    apiV2Image: "docker.io/splunk/ai-tier-saia-api-v2:v1.0.1"
+    dataLoaderImage: "docker.io/splunk/ai-tier-saia-data-loader:v1.0.1"
 
   slim:
-    apiImage: "docker.io/splunk/ai-tier-slim-service:v1.0"
+    apiImage: "docker.io/splunk/ai-tier-slim-service:v1.0.1"
 
   splunk:
     image: "docker.io/splunk/splunk:10.2-rhel9"
@@ -116,9 +118,14 @@ storage:
       rootPassword: "<S3_SECRET_ACCESS_KEY>"
 
 splunk:
+  # true installs the bundled Splunk Operator and Enterprise Standalone.
+  # Omitted, false, or any other value skips them (same as the k0s installer).
+  enabled: true
   standaloneName: splunk-standalone
   # Additional management/JWT issuers accepted by SAIA and SLIM. The installer
-  # adds the primary short Splunk service URL automatically.
+  # adds the primary short Splunk service URL automatically when enabled=true.
+  # For external Splunk only, use enabled=false and replace these issuers with
+  # the exact external management/JWKS URL on port 8089. No HEC token is needed.
   trustedIssuers:
     - "https://splunk-splunk-standalone-standalone-service.ai-platform.svc.cluster.local:8089"
 

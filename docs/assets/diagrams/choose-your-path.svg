@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="t">Choose your deployment path</title>
+<desc id="d">Can you send AI requests to Splunk Cloud? If yes, consider Cloud Connected. If not, do you have a Cisco AI POD for Splunk? If yes, install on Cisco AI POD. If not, do you want to use an existing Kubernetes cluster? If yes, see Other Kubernetes platforms, which aren't qualified. If not, can the cluster nodes reach the internet? If yes, install on bare metal or VMs, internet connected. If not, install on bare metal or VMs, air-gapped.</desc>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#4a5160"/></marker><marker id="tail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#4a5160"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<rect x="30" y="24" width="400" height="52" rx="26" fill="#ffffff" stroke="#1f2430" stroke-width="1.4"/>
+<text x="230.0" y="55.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Can you send AI requests to Splunk Cloud?</text>
+<rect x="560" y="24" width="310" height="52" rx="10" fill="#ffffff" stroke="#c7ccd6" stroke-width="1.25"/>
+<text x="715.0" y="47.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Consider Cloud Connected</text>
+<text x="715.0" y="65.0" font-size="12" font-weight="400" fill="#5c6372" text-anchor="middle">help.splunk.com</text>
+<path d="M432,50.0 L558,50.0" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="495.0" y="42.0" font-size="12" font-weight="500" fill="#5c6372" text-anchor="middle" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">Yes</text>
+<path d="M230.0,78 L230.0,108" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="240.0" y="97" font-size="12" font-weight="500" fill="#5c6372" text-anchor="start" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">No</text>
+<rect x="30" y="110" width="400" height="52" rx="26" fill="#ffffff" stroke="#1f2430" stroke-width="1.4"/>
+<text x="230.0" y="141.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Do you have a Cisco AI POD for Splunk?</text>
+<rect x="560" y="110" width="310" height="52" rx="10" fill="#f3f0fd" stroke="#5e41d0" stroke-width="1.6"/>
+<text x="715.0" y="133.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Install on Cisco AI POD</text>
+<text x="715.0" y="151.0" font-size="12" font-weight="400" fill="#5c6372" text-anchor="middle">Internet connected or air-gapped</text>
+<path d="M432,136.0 L558,136.0" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="495.0" y="128.0" font-size="12" font-weight="500" fill="#5c6372" text-anchor="middle" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">Yes</text>
+<path d="M230.0,164 L230.0,194" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="240.0" y="183" font-size="12" font-weight="500" fill="#5c6372" text-anchor="start" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">No</text>
+<rect x="30" y="196" width="400" height="52" rx="26" fill="#ffffff" stroke="#1f2430" stroke-width="1.4"/>
+<text x="230.0" y="227.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Do you want to use an existing Kubernetes cluster?</text>
+<rect x="560" y="196" width="310" height="52" rx="10" fill="#fafafa" stroke="#c7ccd6" stroke-width="1.25"/>
+<text x="715.0" y="219.0" font-size="14" font-weight="600" fill="#5c6372" text-anchor="middle">Other Kubernetes platforms</text>
+<text x="715.0" y="237.0" font-size="12" font-weight="400" fill="#5c6372" text-anchor="middle">Not qualified in this release</text>
+<path d="M432,222.0 L558,222.0" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="495.0" y="214.0" font-size="12" font-weight="500" fill="#5c6372" text-anchor="middle" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">Yes</text>
+<path d="M230.0,250 L230.0,280" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="240.0" y="269" font-size="12" font-weight="500" fill="#5c6372" text-anchor="start" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">No</text>
+<rect x="30" y="282" width="400" height="52" rx="26" fill="#ffffff" stroke="#1f2430" stroke-width="1.4"/>
+<text x="230.0" y="313.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Can the cluster nodes reach the internet?</text>
+<rect x="560" y="282" width="310" height="52" rx="10" fill="#f3f0fd" stroke="#5e41d0" stroke-width="1.6"/>
+<text x="715.0" y="305.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Bare metal or VMs, internet connected</text>
+<text x="715.0" y="323.0" font-size="12" font-weight="400" fill="#5c6372" text-anchor="middle">k0s, installed for you</text>
+<path d="M432,308.0 L558,308.0" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="495.0" y="300.0" font-size="12" font-weight="500" fill="#5c6372" text-anchor="middle" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">Yes</text>
+<rect x="560" y="368" width="310" height="52" rx="10" fill="#f3f0fd" stroke="#5e41d0" stroke-width="1.6"/>
+<text x="715.0" y="391.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Bare metal or VMs, air-gapped</text>
+<text x="715.0" y="409.0" font-size="12" font-weight="400" fill="#5c6372" text-anchor="middle">k0s, staged from an installer host</text>
+<path d="M230.0,336 L230.0,394.0 L558,394.0" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="240.0" y="355" font-size="12" font-weight="500" fill="#5c6372" text-anchor="start" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">No</text>
+</svg>

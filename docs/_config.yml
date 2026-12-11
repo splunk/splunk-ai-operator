@@ -1,0 +1,90 @@
+# Splunk AI Tier docs site.
+# Same toolchain as the Splunk Operator for Kubernetes docs (https://splunk.github.io/splunk-operator/):
+# Jekyll + the Just the Docs theme, built by GitHub Actions, published to GitHub Pages.
+# Source of truth: the docs/ folder on the main branch of splunk/splunk-ai-operator.
+
+title: Splunk AI Tier
+description: Install, connect, operate, and troubleshoot Splunk AI Tier on infrastructure you control.
+url: https://splunk.github.io
+baseurl: /splunk-ai-operator
+permalink: pretty
+
+# Pin the theme version. SOK uses an unpinned remote theme; pinning avoids surprise layout changes.
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links   # lets pages link to each other with plain relative .md links that also work on github.com
+  - jekyll-seo-tag
+  - jekyll-include-cache
+
+relative_links:
+  enabled: true
+  collections: false
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+
+# Search and navigation
+search_enabled: true
+search:
+  heading_level: 3
+  previews: 2
+  button: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+
+aux_links:
+  "GitHub repository": "https://github.com/splunk/splunk-ai-operator"
+  "AI Tier on Splunkbase": "https://splunkbase.splunk.com/app/9666"
+aux_links_new_tab: true
+
+nav_external_links:
+  - title: AI Tier on help.splunk.com
+    url: https://help.splunk.com/en/splunk-enterprise/deploy-splunk-ai/deploy-ai-tier
+    opens_in_new_tab: true
+
+# "Edit this page on GitHub" on every page, so engineers fix docs where they work.
+gh_edit_link: true
+gh_edit_link_text: "Edit this page on GitHub"
+gh_edit_repository: "https://github.com/splunk/splunk-ai-operator"
+gh_edit_branch: "main"
+gh_edit_source: docs
+gh_edit_view_mode: "edit"
+
+callouts_level: quiet
+callouts:
+  note:
+    title: Note
+    color: blue
+  tip:
+    title: Tip
+    color: green
+  important:
+    title: Important
+    color: yellow
+  warning:
+    title: Warning
+    color: red
+  todo:
+    title: "Draft: verify before publishing"
+    color: purple
+
+# The legacy guides stay at their current paths during migration, because help.splunk.com,
+# Splunkbase, and customer bookmarks link to them. They are not part of the site build.
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - vendor
+  - _tools
+  - ai-tier-docs
+  - ai-pod-docs
+  - splunk-ai-operator-docs
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default

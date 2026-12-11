@@ -1,5 +1,5 @@
 # ===================================================================
-# k0s Cluster Configuration for Splunk AI tier
+# k0s Cluster Configuration for Splunk AI Tier
 # ===================================================================
 # Mirrors cluster-config.yaml (EKS) but adapted for k0s on bare-metal / EC2.
 #
@@ -120,7 +120,7 @@ images:
   registryInsecure: true
 
   operator:
-    image: "docker.io/splunk/splunk-ai-operator:v1.0"
+    image: "docker.io/splunk/splunk-ai-operator:v1.0.1"
 
   splunk:
     image: "docker.io/splunk/splunk:10.2-rhel9"
@@ -130,21 +130,21 @@ images:
     # These Docker Hub defaults are fully qualified and therefore are not
     # rewritten by images.registry. Replace them with your mirrored image paths
     # for private-registry or air-gapped installations.
-    headImage: "docker.io/splunk/ai-tier-ray-head:v1.0"
-    workerImage: "docker.io/splunk/ai-tier-ray-worker:v1.0"
+    headImage: "docker.io/splunk/ai-tier-ray-head:v1.0.1"
+    workerImage: "docker.io/splunk/ai-tier-ray-worker:v1.0.1"
 
   weaviate:
     image: "docker.io/semitechnologies/weaviate:stable-v1.28-007846a"
 
   saia:
-    apiImage: "docker.io/splunk/ai-tier-saia-api:v1.0"
-    apiV2Image: "docker.io/splunk/ai-tier-saia-api-v2:v1.0"
-    dataLoaderImage: "docker.io/splunk/ai-tier-saia-data-loader:v1.0"
+    apiImage: "docker.io/splunk/ai-tier-saia-api:v1.0.1"
+    apiV2Image: "docker.io/splunk/ai-tier-saia-api-v2:v1.0.1"
+    dataLoaderImage: "docker.io/splunk/ai-tier-saia-data-loader:v1.0.1"
 
   # slim-api service image (consumed via RELATED_IMAGE_SLIM_API). Only needed
   # when the "slim" feature is enabled under aiPlatform.features[].
   slim:
-    apiImage: "docker.io/splunk/ai-tier-slim-service:v1.0"
+    apiImage: "docker.io/splunk/ai-tier-slim-service:v1.0.1"
 
   fluentBit:
     image: "docker.io/fluent/fluent-bit:1.9.6"

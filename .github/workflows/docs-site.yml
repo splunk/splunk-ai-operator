@@ -1,0 +1,79 @@
+# Builds the AI Tier docs site from docs/ and publishes it to GitHub Pages.
+# One-time setup (repo admin): Settings > Pages > Build and deployment > Source: "GitHub Actions".
+name: Docs site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs-site.yml"
+  pull_request:
+    paths:
+      - "docs/**"
+      - ".github/workflows/docs-site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: docs-pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check docs (links, anchors, navigation, generated tables)
+        run: |
+          pip install pyyaml markdown
+          python3 docs/_tools/docs.py check
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+          working-directory: docs
+
+      # Fails until a repo admin turns on Pages, so PR checks don't depend on it.
+      - id: pages
+        uses: actions/configure-pages@v5
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+
+      - name: Build site
+        working-directory: docs
+        env:
+          JEKYLL_ENV: production
+        run: bundle exec jekyll build --baseurl "${{ steps.pages.outputs.base_path || '/splunk-ai-operator' }}"
+
+      - name: Check links in the built site
+        working-directory: docs
+        run: >
+          bundle exec htmlproofer ./_site
+          --disable-external
+          --ignore-missing-alt
+          --swap-urls "^${{ steps.pages.outputs.base_path || '/splunk-ai-operator' }}:"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/_site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

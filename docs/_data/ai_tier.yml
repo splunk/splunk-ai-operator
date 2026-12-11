@@ -1,0 +1,219 @@
+# Single source of truth for release-specific facts on the docs site.
+# Pages never type these values by hand. `python3 docs/_tools/docs.py generate` writes them into the
+# <!-- BEGIN GENERATED: ... --> blocks, and `docs.py check` fails CI if a block is out of date.
+#
+# A `verify:` key on an entry marks a value that sources disagree on and renders as a draft callout.
+# `docs.py check --strict` fails while any remain.
+# Sources: the installer scripts and config templates in tools/ai-tier-cluster-setup, and the guides in docs/.
+
+release:
+  version: "1.0.1"
+  date: "December 9, 2026"
+  # The git ref customers clone for this release. Use the release branch: it carries this release's image tags.
+  git_ref: "release/v1.0.1"
+
+repo: https://github.com/splunk/splunk-ai-operator
+
+splunk:
+  - component: Splunk Enterprise
+    k0s: "10.2 or 10.4"
+    ai_pod: "10.2 or 10.4"
+    note: "10.4 needs AI Tier 1.0.1 or later. See [Known issues](troubleshoot/known-issues.md)."   # links here are relative to docs/
+  - component: "[Splunk AI Assistant](https://splunkbase.splunk.com/app/7245)"
+    k0s: "2.3.6 or 2.4"
+    ai_pod: "2.3.6 or 2.4"
+    note: ""
+  - component: "[Splunk AI Toolkit](https://splunkbase.splunk.com/app/2890)"
+    k0s: "6.1.0 or later"
+    ai_pod: "6.1.0"
+    note: ""
+
+platforms:
+  - path: "Bare metal or VMs (k0s, installed by AI Tier)"
+    kubernetes: "k0s v1.36.1 (validated)"
+    installer_os: "RHEL 9.8 or RHEL 10.2 (x86_64)"
+    node_os: "RHEL 9.8, RHEL 10.2, or Ubuntu 24.04"
+    status: "Supported"
+  - path: "Cisco AI POD for Splunk (OpenShift)"
+    kubernetes: "OpenShift Container Platform 4.21.x"
+    installer_os: "RHEL 9.8 or RHEL 10.2; macOS 26.5.2 for internet connected installs only"
+    node_os: "RHCOS 9.6"
+    status: "Supported"
+  - path: "Amazon EKS and other existing Kubernetes"
+    kubernetes: "Not qualified"
+    installer_os: "n/a"
+    node_os: "n/a"
+    status: "Not qualified in 1.0.1"
+
+os_matrix:
+  - mode: "Internet connected"
+    installer: "RHEL 9.8 or RHEL 10.2"
+    nodes: "RHEL 9.8, RHEL 10.2, or Ubuntu 24.04"
+    extra: "SSH from the installer to every node; outbound internet on installer and nodes"
+  - mode: "Air-gapped, RHEL 9.8 nodes"
+    installer: "RHEL 9.8"
+    nodes: "RHEL 9.8"
+    extra: "Installer has internet and SSH to nodes; `createrepo_c` on the installer"
+  - mode: "Air-gapped, RHEL 10.2 nodes"
+    installer: "RHEL 10.2"
+    nodes: "RHEL 10.2"
+    extra: "As above, plus the `kernel-modules-extra` closure"
+  - mode: "Air-gapped, Ubuntu 24.04 nodes"
+    installer: "RHEL 9.8"
+    nodes: "Ubuntu 24.04"
+    extra: "As above, plus Podman or Docker on the installer for the `.deb` closure"
+
+hardware_k0s:
+  - role: Controller
+    count: "1 (not highly available)"
+    cpu: "4 cores"
+    ram: "8 GB"
+    disk: "100 GB"
+    details: "Kubernetes control plane"
+  - role: CPU worker
+    count: "1 or more"
+    cpu: "8 cores"
+    ram: "32 GB"
+    disk: "200 GB"
+    details: "AI Tier services, and the optional in-cluster Splunk for testing"
+
+# GPU workers on bare metal or VMs: the customer picks ONE of these options.
+gpu_options_k0s:
+  - option: "NVIDIA L40S"
+    workers: "2"
+    gpus_per_worker: "4"
+    vram: "48 GB"
+    total_gpus: "8"
+    cpu: "48 vCPU"
+    ram: "384 GiB"
+    disk: "500 GB"
+  - option: "NVIDIA H100"
+    workers: "2"
+    gpus_per_worker: "1"
+    vram: "80 GB"
+    total_gpus: "2"
+    cpu: "16 vCPU"
+    ram: "256 GiB"
+    disk: "500 GB"
+  - option: "NVIDIA RTX PRO 6000 Blackwell"
+    workers: "1"
+    gpus_per_worker: "2"
+    vram: "96 GB"
+    total_gpus: "2"
+    cpu: "64 vCPU"
+    ram: "256 GiB"
+    disk: "500 GB"
+
+# Minimum AI Tier worker on a Cisco AI POD. Larger deployments raise the scale factor (operate/scale.md).
+hardware_ai_pod:
+  - role: "AI Tier worker"
+    count: "1"
+    cpu: "64 allocatable vCPU"
+    ram: "256 GiB"
+    disk: "1 TiB"
+    details: "2 × NVIDIA RTX PRO 6000 Blackwell, 96 GB of GPU memory (VRAM) each"
+
+gpus:
+  - gpu: "NVIDIA L40S (48 GB)"
+    k0s: "Supported: 4 per node, 2 nodes"
+    ai_pod: "Not qualified"
+    setting: "`L40S`"
+  - gpu: "NVIDIA H100 (80 GB)"
+    k0s: "Supported: 1 per node, 2 nodes"
+    ai_pod: "Not qualified"
+    setting: "`H100`"
+  - gpu: "NVIDIA RTX PRO 6000 Blackwell (96 GB)"
+    k0s: "Supported: 2 in total, for example 1 GPU worker with 2 GPUs"
+    ai_pod: "Supported: 2 per AI Tier worker"
+    setting: "`RTX_PRO_6000_BLACKWELL`"
+  - gpu: "Other NVIDIA GPUs (for example H200, B200, A10, V100)"
+    k0s: "Not supported"
+    ai_pod: "Not supported"
+    setting: "n/a"
+
+ports:
+  - port: "22/TCP"
+    from: "Installer host"
+    to: "All nodes"
+    purpose: "SSH, used by the installer"
+  - port: "6443/TCP"
+    from: "Nodes, installer host"
+    to: "Controller"
+    purpose: "Kubernetes API"
+  - port: "2380/TCP"
+    from: "Controller"
+    to: "Controller"
+    purpose: "etcd peer traffic"
+  - port: "8132/TCP"
+    from: "Workers"
+    to: "Controller"
+    purpose: "k0s konnectivity tunnel"
+  - port: "10250/TCP"
+    from: "Controller"
+    to: "All nodes"
+    purpose: "kubelet"
+  - port: "179/TCP"
+    from: "All nodes"
+    to: "All nodes"
+    purpose: "Calico BGP"
+  - port: "4789/UDP"
+    from: "All nodes"
+    to: "All nodes"
+    purpose: "Calico VXLAN"
+  - port: "30080/TCP (default NodePort)"
+    from: "Load balancer, or analysts' browsers and the search head if you don't use one"
+    to: "Worker nodes"
+    purpose: "AI Assistant endpoint (SAIA API)"
+  - port: "30081/TCP (default NodePort)"
+    from: "Load balancer, or the search head if you don't use one"
+    to: "Worker nodes"
+    purpose: "AI Toolkit endpoint (SLIM)"
+  - port: "Your load balancer's HTTPS port (usually 443)"
+    from: "Splunk search head, analysts' browsers"
+    to: "Load balancer"
+    purpose: "HTTPS access to the AI Tier endpoints"
+  - port: "8089/TCP (Splunk management port)"
+    from: "AI Tier worker nodes"
+    to: "Splunk search head"
+    purpose: "Verify the tokens Splunk signs"
+  - port: "Your registry's port (usually 443)"
+    from: "All nodes"
+    to: "Container registry"
+    purpose: "Pull container images (your private registry when air-gapped)"
+  - port: "Your object storage port (usually 443)"
+    from: "Installer host, all nodes"
+    to: "S3-compatible object storage"
+    purpose: "Model weights and runtime data"
+
+object_storage:
+  types: "S3-compatible: Amazon S3, MinIO, or SeaweedFS"
+  size: "500 GB or more. The model weights are more than 120 GB; plan about 250 GB for them with headroom, plus about 100 GB for runtime data."
+
+smallest_k0s: >-
+  The smallest supported bare metal or VMs deployment uses a separate installer host plus 1 controller,
+  1 CPU worker, and GPU workers: 2 for the L40S or H100 option, or 1 with 2 GPUs for the RTX PRO 6000 option.
+
+installer_tools:
+  kubectl: "v1.36.1"
+  yq: "v4.44.1"
+  crane: "v0.21.9"
+
+install_time:
+  first_install: "3 to 7 hours, mostly model download"
+  prestaged: "30 to 60 minutes when models are already staged"
+  # Plan for preparation (hardware, network, Splunk changes) on top of this.
+
+images:
+  - docker.io/splunk/ai-tier-saia-data-loader:v1.0.1
+  - docker.io/splunk/ai-tier-saia-api-v2:v1.0.1
+  - docker.io/splunk/ai-tier-saia-api:v1.0.1
+  - docker.io/splunk/ai-tier-ray-head:v1.0.1
+  - docker.io/splunk/ai-tier-ray-worker:v1.0.1
+  - docker.io/splunk/splunk-ai-operator:v1.0.1
+  - docker.io/splunk/ai-tier-slim-service:v1.0.1
+  - docker.io/splunk/splunk:10.2-rhel9
+  - docker.io/splunk/splunk-operator:3.0.0
+  - docker.io/semitechnologies/weaviate:stable-v1.28-007846a
+  - docker.io/otel/opentelemetry-collector-contrib:0.122.1
+  - docker.io/fluent/fluent-bit:1.9.6
+  - docker.io/library/nginx:1.27-alpine
