@@ -30,10 +30,10 @@ For the condensed installation checklist, see
   - [Verify and access the deployment](#verify-and-access-the-deployment)
 - **Configure and operate**
   - [Splunk integration and authentication](#splunk-integration-and-authentication)
-  - [Data handling and retention](./openshift-data-handling.md)
   - [Advanced topics](#advanced-topics)
   - [Default services and ports](#default-services-and-ports)
   - [Security and production considerations](#security-and-production-considerations)
+    - [Data handling and retention](#data-handling-and-retention)
   - [Troubleshooting](#troubleshooting)
     - [OpenShift troubleshooting guide](./openshift-troubleshooting.md)
   - [Uninstall](#uninstall)
@@ -1196,10 +1196,11 @@ does not change the OpenShift installation or the SAIA and SLIM endpoints.
 5. Start a chat and confirm that it uses the customer-managed model.
 
 The Splunk host must be able to resolve and reach the OIDC token endpoint.
-SAIA v2 must be able to resolve and reach the configured model endpoint. See
-[AI POD data handling](./openshift-data-handling.md#outbound-connections) for
-the data this connection can carry. This workflow is not available on cloud or
-cloud-connected stacks.
+SAIA v2 must be able to resolve and reach the configured model endpoint.
+Inference requests can include prompts, conversation context, and Splunk
+search results. Review the provider's processing location, access, and
+retention before enabling this connection. This workflow is not available on
+cloud or cloud-connected stacks.
 
 ## Advanced Topics
 
@@ -1399,6 +1400,32 @@ oc logs -n splunk-ai-operator-system deploy/splunk-ai-operator-controller-manage
 - External Splunk integration is limited to JWT validation through its
   management issuer on port 8089. The current installer configures HEC and
   OpenTelemetry only for the bundled Splunk deployment.
+
+### Data handling and retention
+
+The data AI POD processes depends on the installed Splunk apps and enabled features.
+
+| Data | Why it is used | Where it is processed or stored |
+| --- | --- | --- |
+| Chat prompts, replies, titles, and tool results | Generate answers, display chat history, and resume a conversation | SAIA and the selected model. SAIA v2 can store chats in the customer object store. |
+| Chat and response IDs, ownership metadata, and checkpoints | Associate data with the right chat and resume agent work | SAIA, conversation storage, and configured checkpoint storage. |
+| SPL history, user and role attributes, saved reports, and macro, lookup, or field summaries | Retrieve past searches and ground responses in Splunk data | SAIA and Weaviate when enabled. Supported field summaries can use the object store. |
+| Toolkit inputs, forecasts, model weights, and staging metadata | Run the selected model and return predictions | SLIM, model workloads, the Splunk app, and the configured model store. |
+| Queued uploads, retry state, and failed-task payloads | Process uploads and investigate or retry failures | SAIA workers and the customer object store. |
+| Tokens, signing-key references, and storage or HEC credentials | Validate identities and authorize access to configured services | The components that use the relevant service. |
+| Request status, timing, and source address, plus health metrics and audit or usage events | Diagnose failures, monitor workloads, and record access or usage | Cluster logs and events, customer Splunk HEC and indexes, as configured. |
+
+- **Retention.** Context Off does not erase previous uploads. Chat deletion can
+  leave separate Splunk audit and usage copies. Verify the effective retention
+  for objects and versions, vectors, failed tasks, indexes, and backups.
+- **Telemetry and egress.** The Operator sets vendor telemetry opt-outs for Ray,
+  vLLM, and Weaviate. Check effective settings after upgrades or overrides.
+  Customer HEC metrics and Splunk Products Telemetry have separate controls.
+  For external model traffic, see [Bring Your Own LLM](#bring-your-own-llm).
+- **Support.** The installer's `diagnose` command creates a local archive with
+  installer logs, resource details, events, and current and previous pod logs
+  across accessible namespaces. The config copy redacts selected credentials.
+  Review logs and resource details for customer data before sharing.
 
 ## Troubleshooting
 
