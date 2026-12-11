@@ -123,9 +123,18 @@ GitHub published `dockerhub-image.json` and that `sign-dockerhub` passed on the
 same tag in GitLab. If the signing job times out waiting for the asset, retry it
 after the GitHub release shows `dockerhub-image.json`. Then run a pod from that
 exact prerelease tag on an OpenShift cluster with a ClusterImagePolicy for
-`docker.io/splunk/splunk-ai-operator`. Set `signedIdentity.matchPolicy` to
-`ExactRepository`, because the signature identity has no tag. The pull fails if
-the platform manifest has no valid signature.
+`docker.io/splunk/splunk-ai-operator`. The signature identity has no tag, so put
+this `signedIdentity` block under `spec.policy`. OpenShift requires
+`exactRepository.repository` when `matchPolicy` is `ExactRepository`.
+
+```yaml
+signedIdentity:
+  matchPolicy: ExactRepository
+  exactRepository:
+    repository: docker.io/splunk/splunk-ai-operator
+```
+
+The pull fails if the platform manifest has no valid signature.
 
 ## Version Format
 
