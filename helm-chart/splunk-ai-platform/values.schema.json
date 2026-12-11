@@ -2,6 +2,12 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "profile": {
+      "type": "string",
+      "enum": ["", "fullfeature"],
+      "default": "",
+      "description": "Set to fullfeature to opt in to the managed Agent Runtime route on a GPU-backed AIPlatform."
+    },
     "scaleFactor": {
       "type": "integer",
       "minimum": 1,

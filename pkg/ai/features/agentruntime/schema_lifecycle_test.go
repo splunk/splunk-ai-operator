@@ -401,15 +401,15 @@ func TestSchemaRetainedJobAlreadyExistsIsNotAdopted(t *testing.T) {
 func TestSchemaInputFingerprintIgnoresUnrelatedConfig(t *testing.T) {
 	ai := &aiv1.AIService{Spec: aiv1.AIServiceSpec{CheckpointDbSecretRef: "db", Feature: aiv1.FeatureSpec{Env: map[string]string{"PG_HOST": "db", "UNRELATED": "one"}}}}
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{ResourceVersion: "1"}}
-	initial := agentRuntimeSchemaInputHash(ai, testSchemaImage, secret)
+	initial := agentRuntimeSchemaInputHash(ai, testSchemaImage, secret, "")
 	ai.Spec.Feature.Env["UNRELATED"] = "two"
-	assert.Equal(t, initial, agentRuntimeSchemaInputHash(ai, testSchemaImage, secret))
+	assert.Equal(t, initial, agentRuntimeSchemaInputHash(ai, testSchemaImage, secret, ""))
 	ai.Spec.Feature.SchemaRetryNonce = "retry"
-	assert.NotEqual(t, initial, agentRuntimeSchemaInputHash(ai, testSchemaImage, secret))
+	assert.NotEqual(t, initial, agentRuntimeSchemaInputHash(ai, testSchemaImage, secret, ""))
 	ai.Spec.Feature.SchemaRetryNonce = ""
 	secret.ResourceVersion = "2"
-	assert.NotEqual(t, initial, agentRuntimeSchemaInputHash(ai, testSchemaImage, secret))
-	assert.NotEqual(t, initial, agentRuntimeSchemaInputHash(ai, "registry.example/schema@sha256:"+strings.Repeat("b", 64), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{ResourceVersion: "1"}}))
+	assert.NotEqual(t, initial, agentRuntimeSchemaInputHash(ai, testSchemaImage, secret, ""))
+	assert.NotEqual(t, initial, agentRuntimeSchemaInputHash(ai, "registry.example/schema@sha256:"+strings.Repeat("b", 64), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{ResourceVersion: "1"}}, ""))
 }
 
 func TestSchemaCommandStopsWaitingWithoutPrintingDatabaseURL(t *testing.T) {

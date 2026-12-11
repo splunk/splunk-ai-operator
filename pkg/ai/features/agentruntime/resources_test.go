@@ -204,7 +204,7 @@ func TestRenderedDeployment_BudgetAndPlacementAreIdenticalForBothProfiles(t *tes
 		c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(platform, ai).Build()
 		r := &AgentRuntimeReconciler{Client: c, Scheme: scheme, Recorder: record.NewFakeRecorder(10)}
 		require.NoError(t, r.validateAIService(context.Background(), ai))
-		_, err := r.reconcileDeployment(context.Background(), ai)
+		_, err := r.reconcileDeployment(context.Background(), ai, "")
 		require.NoError(t, err)
 		d := &appsv1.Deployment{}
 		require.NoError(t, c.Get(context.Background(), types.NamespacedName{Name: DeploymentName(ai.Name), Namespace: ai.Namespace}, d))
@@ -258,7 +258,7 @@ func TestRenderedDeployment_SecondReconcileWritesNothing(t *testing.T) {
 			live := &aiv1.AIService{}
 			require.NoError(t, c.Get(context.Background(), types.NamespacedName{Name: ai.Name, Namespace: ai.Namespace}, live))
 			require.NoError(t, r.validateAIService(context.Background(), live))
-			_, err := r.reconcileDeployment(context.Background(), live)
+			_, err := r.reconcileDeployment(context.Background(), live, "")
 			require.NoError(t, err)
 			d := &appsv1.Deployment{}
 			require.NoError(t, c.Get(context.Background(), key, d))

@@ -155,6 +155,7 @@ func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.
 	}()
 
 	var reconciledDeployment *appsv1.Deployment
+	var checkpointCA string
 	stages := []struct {
 		name string
 		fn   func(context.Context, *aiv1.AIService) error
@@ -164,10 +165,20 @@ func (r *AgentRuntimeReconciler) Reconcile(ctx context.Context, aiservice *aiv1.
 		{"ServiceAccount", r.reconcileServiceAccount},
 		{"AgentRuntimeConfigMap", r.reconcileConfigMap},
 		{"Certificate", r.reconcileCertificate},
-		{"PostgresSchemaSetup", r.reconcilePostgresSchemaSetup},
+		{"PostgresSchemaSetup", func(ctx context.Context, ai *aiv1.AIService) error {
+			checkpoint, err := r.checkpointSecret(ctx, ai)
+			if err != nil {
+				return err
+			}
+			checkpointCA, err = r.checkpointCA(ctx, ai, checkpoint)
+			if err != nil {
+				return err
+			}
+			return r.reconcilePostgresSchemaSetup(ctx, ai, checkpoint, checkpointCA)
+		}},
 		{"AgentRuntimeDeployment", func(ctx context.Context, ai *aiv1.AIService) error {
 			var err error
-			reconciledDeployment, err = r.reconcileDeployment(ctx, ai)
+			reconciledDeployment, err = r.reconcileDeployment(ctx, ai, checkpointCA)
 			return err
 		}},
 		{"AgentRuntimeDisruptionBudget", r.reconcileDisruptionBudget},
@@ -560,28 +571,31 @@ func (r *AgentRuntimeReconciler) ownIssuedSecret(ctx context.Context, ai *aiv1.A
 	return nil
 }
 
-func (r *AgentRuntimeReconciler) reconcilePostgresSchemaSetup(ctx context.Context, ai *aiv1.AIService) error {
-	schemaImage, err := resolveSchemaSetupImage()
-	if err != nil {
-		return err
-	}
-
+func (r *AgentRuntimeReconciler) checkpointSecret(ctx context.Context, ai *aiv1.AIService) (*corev1.Secret, error) {
 	checkpointSecret := &corev1.Secret{}
 	if err := r.Get(ctx, types.NamespacedName{
 		Name:      ai.Spec.CheckpointDbSecretRef,
 		Namespace: ai.Namespace,
 	}, checkpointSecret); err != nil {
 		if apierrors.IsNotFound(err) {
-			return schemaState("CheckpointSecretMissing", "checkpoint DB Secret is missing in the AIService namespace")
+			return nil, schemaState("CheckpointSecretMissing", "checkpoint DB Secret is missing in the AIService namespace")
 		}
-		return safeRuntimeError(err, "cannot read checkpoint DB Secret; check operator permissions and API availability")
+		return nil, safeRuntimeError(err, "cannot read checkpoint DB Secret; check operator permissions and API availability")
 	}
 	if err := validateSchemaSetupCredentials(checkpointSecret, ai.Spec.Feature.Env); err != nil {
-		return schemaState("InvalidCheckpointSecret", err.Error())
+		return nil, schemaState("InvalidCheckpointSecret", err.Error())
+	}
+	return checkpointSecret, nil
+}
+
+func (r *AgentRuntimeReconciler) reconcilePostgresSchemaSetup(ctx context.Context, ai *aiv1.AIService, checkpointSecret *corev1.Secret, checkpointCA string) error {
+	schemaImage, err := resolveSchemaSetupImage()
+	if err != nil {
+		return err
 	}
 	state := ensureAgentRuntimeSchemaStatus(ai)
 
-	inputHash := agentRuntimeSchemaInputHash(ai, schemaImage, checkpointSecret)
+	inputHash := agentRuntimeSchemaInputHash(ai, schemaImage, checkpointSecret, checkpointCA)
 	jobName := dnsLabelName(ai.Name, "schema-"+inputHash)
 	// An old Job must be fully removed, including its Pod, before a changed
 	// input or explicit retry can start applying SQL to this service's database.
@@ -723,6 +737,7 @@ func (r *AgentRuntimeReconciler) reconcilePostgresSchemaSetup(ctx context.Contex
 			},
 		},
 	}
+	mountCheckpointCA(&job.Spec.Template.Spec, checkpointCA, "PGSSLMODE", "PGSSLROOTCERT")
 	if err := r.Create(ctx, job); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			// A cached NotFound can race with a retained historical Job. Re-read
@@ -761,7 +776,7 @@ func buildFeatureEnv(values map[string]string) []corev1.EnvVar {
 	return env
 }
 
-func agentRuntimeSchemaInputHash(ai *aiv1.AIService, schemaImage string, secret *corev1.Secret) string {
+func agentRuntimeSchemaInputHash(ai *aiv1.AIService, schemaImage string, secret *corev1.Secret, checkpointCA string) string {
 	postgresEnv := map[string]string{}
 	for name, value := range ai.Spec.Feature.Env {
 		if value != "" && (name == "DATABASE_URL" || strings.HasPrefix(name, "PG")) {
@@ -772,12 +787,14 @@ func agentRuntimeSchemaInputHash(ai *aiv1.AIService, schemaImage string, secret 
 		Image           string
 		SchemaSecretRef string
 		SecretVersion   string
+		CheckpointCA    string `json:",omitempty"`
 		PostgresEnv     map[string]string
 		RetryNonce      string
 	}{
 		Image:           schemaImage,
 		SchemaSecretRef: ai.Spec.CheckpointDbSecretRef,
 		SecretVersion:   secret.ResourceVersion,
+		CheckpointCA:    checkpointCA,
 		PostgresEnv:     postgresEnv,
 		RetryNonce:      ai.Spec.Feature.SchemaRetryNonce,
 	})
@@ -810,7 +827,7 @@ func schemaJobFailed(job *batchv1.Job) bool {
 	return false
 }
 
-func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *aiv1.AIService) (*appsv1.Deployment, error) {
+func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *aiv1.AIService, checkpointCA string) (*appsv1.Deployment, error) {
 	config, err := resolveAgentRuntimeConfig(ai)
 	if err != nil {
 		return nil, err
@@ -935,6 +952,7 @@ func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *ai
 				ImagePullSecrets: ai.Spec.ImagePullSecrets,
 			},
 		}
+		mountCheckpointCA(&template.Spec, checkpointCA, "PG_SSLMODE", "PG_SSL_CERT_PATH")
 		common.PreservePodTemplateDefaults(&template, &deployment.Spec.Template)
 		deployment.Spec.Template = template
 		return nil

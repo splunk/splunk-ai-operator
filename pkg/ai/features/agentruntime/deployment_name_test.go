@@ -54,7 +54,7 @@ func TestReconcileKeepsExistingLegacyDeployment(t *testing.T) {
 	r := &AgentRuntimeReconciler{Client: c, Scheme: scheme, Recorder: record.NewFakeRecorder(10)}
 	reconcile := func() *appsv1.Deployment {
 		t.Helper()
-		deployment, err := r.reconcileDeployment(ctx, ai)
+		deployment, err := r.reconcileDeployment(ctx, ai, "")
 		require.NoError(t, err)
 		require.NoError(t, r.reconcileHPA(ctx, ai, deployment.Name))
 		hpa := &autoscalingv2.HorizontalPodAutoscaler{}
