@@ -69,8 +69,11 @@ sign-dockerhub:
       fi
       for signed_digest in "$digest" $platform_digests; do
         published_image="$repository@$signed_digest"
-        artifact-ci verify docker "$published_image" > /dev/null 2>&1 ||
+        if artifact-ci verify docker "$published_image" > /dev/null 2>&1; then
+          echo "$published_image already has a valid signature"
+        else
           artifact-ci sign docker "$published_image" --upload-to-tlog
-        artifact-ci verify docker "$published_image"
+          artifact-ci verify docker "$published_image"
+        fi
       done
       check_release_digest
