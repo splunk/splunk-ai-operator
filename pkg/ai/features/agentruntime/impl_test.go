@@ -298,7 +298,7 @@ func TestAgentRuntimeReconciler_ReconcilesOnlyOwnedService(t *testing.T) {
 			err := r.reconcileService(ctx, ai)
 			require.NoError(t, c.Get(ctx, key, svc))
 			if tc.ownerUID != ai.UID {
-				require.ErrorContains(t, err, "is not controlled by")
+				require.ErrorContains(t, err, "is not managed by this AIService")
 				assert.Equal(t, before, svc)
 				return
 			}

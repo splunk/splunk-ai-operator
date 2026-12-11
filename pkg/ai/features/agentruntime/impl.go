@@ -840,6 +840,24 @@ func (r *AgentRuntimeReconciler) reconcileDeployment(ctx context.Context, ai *ai
 	mounts := []corev1.VolumeMount{
 		{Name: "provider-packages", MountPath: sharedPackagesPath, ReadOnly: true},
 	}
+	// Runtime connects to Splunk MCP independently of SLIM. Carry the explicit
+	// Splunk CA into this workload as well, keeping certificate checks enabled.
+	if ref := ai.Spec.SplunkConfiguration.CACertRef; ref != nil {
+		volumes = append(volumes, corev1.Volume{Name: "splunk-mcp-ca", VolumeSource: corev1.VolumeSource{
+			Secret: &corev1.SecretVolumeSource{SecretName: ref.Name,
+				Items: []corev1.KeyToPath{{Key: "ca.crt", Path: "ca.crt"}}},
+		}})
+		mounts = append(mounts, corev1.VolumeMount{Name: "splunk-mcp-ca", MountPath: "/etc/splunk-mcp-ca", ReadOnly: true})
+		for _, name := range []string{"SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"} {
+			configured := false
+			for _, variable := range env {
+				configured = configured || variable.Name == name
+			}
+			if !configured {
+				env = append(env, corev1.EnvVar{Name: name, Value: "/etc/splunk-mcp-ca/ca.crt"})
+			}
+		}
+	}
 	if ai.Spec.MTLS.Enabled && ai.Spec.MTLS.Termination == mtlsTerminationOperator {
 		secretName := ai.Spec.MTLS.SecretName
 		if secretName == "" {
