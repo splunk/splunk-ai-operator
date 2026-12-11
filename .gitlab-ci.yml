@@ -45,8 +45,35 @@ sign-dockerhub:
         fi
       }
       check_release_digest
-      published_image="${image%:*}@$digest"
-      artifact-ci verify docker "$published_image" > /dev/null 2>&1 ||
-        artifact-ci sign docker "$published_image" --upload-to-tlog
-      artifact-ci verify docker "$published_image"
+      repository="${image%:*}"
+      # OpenShift (CRI-O) checks the signature of the platform manifest that a
+      # node pulls, not the signature of the index. When the release digest is
+      # an index, also sign each platform image manifest in it. Attestation
+      # manifests are not pulled to run a container.
+      if ! release_manifest=$(docker buildx imagetools inspect --raw "$repository@$digest"); then
+        echo "Cannot read the release manifest $repository@$digest" >&2
+        exit 1
+      fi
+      if ! platform_digests=$(printf '%s\n' "$release_manifest" | jq -nr '
+        input
+        | if type == "object" and has("manifests") then
+            [.manifests[]
+             | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest")
+             | select((.platform.os // "unknown") != "unknown")
+             | .digest | select(type == "string" and test("^sha256:[0-9a-f]{64}$"))]
+            | if length == 0 then error("no platform image manifest") else .[] end
+          elif type == "object" and has("layers") then empty
+          else error("not an image manifest or index") end'); then
+        echo "Cannot find the platform image manifests of $repository@$digest" >&2
+        exit 1
+      fi
+      for signed_digest in "$digest" $platform_digests; do
+        published_image="$repository@$signed_digest"
+        if artifact-ci verify docker "$published_image" > /dev/null 2>&1; then
+          echo "$published_image already has a valid signature"
+        else
+          artifact-ci sign docker "$published_image" --upload-to-tlog
+          artifact-ci verify docker "$published_image"
+        fi
+      done
       check_release_digest
