@@ -1,14 +1,13 @@
----
 recordType: launchpad-candidate-set
 manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 7
-  updated: '2026-12-02'
+  revision: 9
+  updated: '2026-12-11'
   runtimeVersion: v2.0.0
   contractVersion: v1
-  compatibilityPair: mpr188-fixtures-20261202
+  compatibilityPair: cpu-launchpad-20261211
   qualification: pending
   skippedChecks:
   - image provenance
@@ -18,23 +17,22 @@ spec:
   components:
     runtimeBase:
       role: Agent Runtime base image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
-      sourceTag: 202612021050-22c5235f28a8
-      evidence: fixture reference and digest supplied for the December validation
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+      sourceTag: 202611300742-999ce8fd13c3
+      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
     launchpadCarrier:
       role: Agent Launchpad carrier and MLTK provider image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
-      sourceTag: 202612021051-80a42569e0
-      evidence: fixture reference and digest supplied for the December validation
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:9705a8a7a3852ec0822921efac3f055b037d04609ab256eb5fa4508a209e696b
+      sourceTag: 202612071304-214a3b5435
+      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
       provider: mltk
       agentModule: agentcore_operations.loader:MLTKAgentLoader
     schemaSetup:
       role: Agent Runtime schema setup image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
       historicalTag: 202609171357-39c5803f686e
-      digest: sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987
-      evidence: full image reference supplied by story owner; digest retained from
-        historical deployment handoff
+      digest: sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
+      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
       source:
         repository: https://cd.splunkdev.com/ai/ai-agent-runtime
         commit: 5a91e68028ebfa9503963a983c967104fb6a8e92
@@ -44,8 +42,9 @@ spec:
           at that commit
     slim:
       role: SLIM API image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:mpr188-synthetic-refresh-20261118
-      evidence: Synthetic local refresh fixture; no image is published or pulled
+      image: registry.example.invalid/slim:synthetic-r9
+      sourceTag: aitier-rtx-feature-ae745d0e53d0
+      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
       requiredEnvironment:
       - name: PLATFORM_URL
         value: platform-url-origin
@@ -65,37 +64,38 @@ spec:
         branch: pmitra/aitk_app_runtime
         commit: 82ee65f54f210887740c3d594cc5609de92d39f2
       endpointContract:
-        settingsPath: "/services/mltk/ai_tier_settings"
-        basePath: "/tenant/slim-api/v1alpha1"
-        agentPath: "/agent/agent_runtime"
+        settingsPath: /services/mltk/ai_tier_settings
+        basePath: /tenant/slim-api/v1alpha1
+        agentPath: /agent/agent_runtime
         configuration: Connections > AI Tier saves the shared endpoint; GET/POST/DELETE
           settings handler
         authentication: Splunk authentication and config capabilities; Bearer interactive
           token from AITK to SLIM
   contract:
     runtimeAPI:
-      prefix: "/system/ai-agent-runtime/v1"
+      prefix: /system/ai-agent-runtime/v1
       httpPort: 8080
       metricsPort: 9090
     slimAPI:
-      basePath: "/tenant/slim-api/v1alpha1"
-      agentPath: "/agent/agent_runtime"
+      basePath: /tenant/slim-api/v1alpha1
+      agentPath: /agent/agent_runtime
       httpPort: 8080
       metricsPort: 8088
     loaderSelection:
       environmentVariable: AGENT_LOADERS
       value: '{"agent-builder":"agentcore_operations.loader:MLTKAgentLoader","mltk":"agentcore_operations.loader:MLTKAgentLoader"}'
-      evidence: SLIM sends agent-builder and existing direct callers use the mltk alias
+      evidence: SLIM sends agent-builder and existing direct callers use the mltk
+        alias
     schemaEntryPoint:
       baseImage: postgres:16-alpine
-      sqlPath: "/schema.sql"
+      sqlPath: /schema.sql
       startup: wait for PostgreSQL with pg_isready, then apply SQL with psql
       operatorCommand: sh -c
       operatorSqlArguments:
-      - "-v"
+      - -v
       - ON_ERROR_STOP=1
-      - "-f"
-      - "/schema.sql"
+      - -f
+      - /schema.sql
       idempotent: true
       evidence: schema setup Dockerfile and SQL at ai/ai-agent-runtime commit 5a91e680
     readinessAndHealth:
@@ -103,7 +103,7 @@ spec:
       - Agent Runtime
       - SLIM
       method: GET
-      path: "/health"
+      path: /health
       probes:
       - startup
       - liveness
@@ -171,8 +171,10 @@ spec:
       report: docs/agent-runtime/mpr-188-validation.md
   - revision: 6
     date: '2026-12-02'
-    change: Select the supplied Runtime and MLTK fixtures by digest and record their loader map.
-    source: Runtime and Launchpad fixtures supplied for the December namespace-scoped validation
+    change: Select the supplied Runtime and MLTK fixtures by digest and record their
+      loader map.
+    source: Runtime and Launchpad fixtures supplied for the December namespace-scoped
+      validation
     previousImages:
       runtimeBase: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime:202609221052-eae3b33005a5
       launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk:202609221517-f4466f2ccd
@@ -184,12 +186,29 @@ spec:
       result: passed
       report: docs/agent-runtime/candidate-refresh.md#revision-6-validation
   - revision: 7
-    date: '2026-12-02'
-    change: Synthetic SLIM candidate refresh to exercise the update path
-    source: MPR-188 local contract/render acceptance fixture
+    date: '2026-12-10'
+    change: Pin the Runtime, MLTK carrier, schema setup, and SLIM images selected
+      for CPU Launchpad testing.
+    source: CPU image catalog and verified Oregon and Ohio ECR manifests
     previousImages:
+      runtimeBase: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
+      launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
+      schemaSetup: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e
       slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64
-    validation:
-      scope: local contract and operator rendering; synthetic candidate
-      result: passed
+    previousDigests:
+      schemaSetup: sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987
+  - revision: 8
+    date: '2026-12-11'
+    change: Select the merged SLIM structured-output mapping fix so Runtime receives
+      the schema only inside custom.
+    source: SLIM commit ae745d0e53d0; immutable Linux/AMD64 source and Ohio mirror
+      verified during CPU qualification
+    previousImages:
+      slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:630932c66f9fe9c48682ebff7f2242e019c3302f633329434455bc1c27daba73
+  - revision: 9
+    date: '2026-12-11'
+    change: Synthetic SLIM refresh fixture after CPU revision 8
+    source: local contract fixture
+    previousImages:
+      slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:243a7881af9ddc277d81bf7b7b23c1ffb7f7d5e91a4313043bfa0933d32618fa
   synthetic: true

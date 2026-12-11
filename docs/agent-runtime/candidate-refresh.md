@@ -67,3 +67,13 @@ supplied Runtime and carrier digests for both `cpuOnly` and `fullfeature`.
 The rendered Runtime Deployment included both MLTK loader IDs.
 The candidate contract, image snapshot, air-gap bundle, and upgrade and
 rollback preflight tests passed locally.
+
+## Revision 8 CPU qualification candidate
+
+Revision 8 selects SLIM build `aitier-rtx-feature-ae745d0e53d0` by digest.
+It includes the merged correction that keeps Agent Builder structured output
+inside Runtime's opaque `custom` block. The preceding SLIM image sent an extra
+top-level `structuredOutput`, which Runtime rejected with HTTP 422 and AITK
+reported as an internal server error. Other candidate images are unchanged.
+The Linux/AMD64 image exists in both Oregon and the Ohio mirror; live CPU
+qualification is recorded in ai-tier-automation's pipeline evidence.

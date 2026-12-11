@@ -3,11 +3,11 @@ manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 7
-  updated: "2026-12-10"
+  revision: 8
+  updated: "2026-12-11"
   runtimeVersion: v2.0.0
   contractVersion: v1
-  compatibilityPair: cpu-launchpad-20261210
+  compatibilityPair: cpu-launchpad-20261211
   qualification: pending
   # Story-owner review excludes these metadata checks from MPR-188.
   skippedChecks:
@@ -42,8 +42,8 @@ spec:
         evidence: source commit supplied by story owner; Dockerfile and SQL inspected at that commit
     slim:
       role: SLIM API image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:630932c66f9fe9c48682ebff7f2242e019c3302f633329434455bc1c27daba73
-      sourceTag: es-agent-runtime-slim-base-e45e5b63d-20261207-amd64
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:243a7881af9ddc277d81bf7b7b23c1ffb7f7d5e91a4313043bfa0933d32618fa
+      sourceTag: aitier-rtx-feature-ae745d0e53d0
       evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
       requiredEnvironment:
         - name: PLATFORM_URL
@@ -179,3 +179,9 @@ spec:
         slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64
       previousDigests:
         schemaSetup: sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987
+    - revision: 8
+      date: "2026-12-11"
+      change: Select the merged SLIM structured-output mapping fix so Runtime receives the schema only inside custom.
+      source: SLIM commit ae745d0e53d0; immutable Linux/AMD64 source and Ohio mirror verified during CPU qualification
+      previousImages:
+        slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:630932c66f9fe9c48682ebff7f2242e019c3302f633329434455bc1c27daba73

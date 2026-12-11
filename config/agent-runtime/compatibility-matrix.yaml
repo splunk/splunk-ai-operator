@@ -45,6 +45,12 @@ spec:
       contractVersion: v1
       status: pending
 
+    - id: cpu-runtime-20261211
+      version: v2.0.0
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+      contractVersion: v1
+      status: pending
+
   # Populate with one record for each product-owned carrier image. A carrier
   # record is not certified by itself; certification belongs to a base/carrier
   # pair below.
@@ -57,6 +63,12 @@ spec:
     - id: mpr188-mltk-fixture-20261202
       provider: mltk
       image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
+      loader: agentcore_operations.loader:MLTKAgentLoader
+      status: pending
+
+    - id: cpu-mltk-20261211
+      provider: mltk
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:9705a8a7a3852ec0822921efac3f055b037d04609ab256eb5fa4508a209e696b
       loader: agentcore_operations.loader:MLTKAgentLoader
       status: pending
 
@@ -94,3 +106,14 @@ spec:
         candidateManifestRevision: 6
         reportRef: docs/agent-runtime/candidate-refresh.md#revision-6-validation
         productQualification: not run
+
+    - id: cpu-launchpad-20261211
+      baseRef: cpu-runtime-20261211
+      carrierRef: cpu-mltk-20261211
+      contractVersion: v1
+      status: pending
+      validation:
+        scope: CPU qualification candidate; product assertions remain required
+        candidateManifestRevision: 8
+        reportRef: docs/agent-runtime/candidate-refresh.md#revision-8-cpu-qualification-candidate
+        productQualification: pending
