@@ -3,11 +3,11 @@ manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 6
-  updated: "2026-12-02"
+  revision: 7
+  updated: "2026-12-10"
   runtimeVersion: v2.0.0
   contractVersion: v1
-  compatibilityPair: mpr188-fixtures-20261202
+  compatibilityPair: cpu-launchpad-20261210
   qualification: pending
   # Story-owner review excludes these metadata checks from MPR-188.
   skippedChecks:
@@ -18,22 +18,22 @@ spec:
   components:
     runtimeBase:
       role: Agent Runtime base image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
-      sourceTag: 202612021050-22c5235f28a8
-      evidence: fixture reference and digest supplied for the December validation
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:dcb9dc891d137bc594f4b63022dd6279f998fe93fa1fe7ce3cfebbc256396423
+      sourceTag: 202611300742-999ce8fd13c3
+      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
     launchpadCarrier:
       role: Agent Launchpad carrier and MLTK provider image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
-      sourceTag: 202612021051-80a42569e0
-      evidence: fixture reference and digest supplied for the December validation
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:9705a8a7a3852ec0822921efac3f055b037d04609ab256eb5fa4508a209e696b
+      sourceTag: 202612071304-214a3b5435
+      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
       provider: mltk
       agentModule: agentcore_operations.loader:MLTKAgentLoader
     schemaSetup:
       role: Agent Runtime schema setup image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup@sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
       historicalTag: 202609171357-39c5803f686e
-      digest: sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987
-      evidence: full image reference supplied by story owner; digest retained from historical deployment handoff
+      digest: sha256:13d4feaa22f0ca70cff9ce50c5a33a36744c091b0288e7f233e78e5048c493e0
+      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
       source:
         repository: https://cd.splunkdev.com/ai/ai-agent-runtime
         commit: 5a91e68028ebfa9503963a983c967104fb6a8e92
@@ -42,8 +42,9 @@ spec:
         evidence: source commit supplied by story owner; Dockerfile and SQL inspected at that commit
     slim:
       role: SLIM API image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64
-      evidence: candidate reference and AI_TIER_AGENT_RUNTIME_URL support confirmed by story owner
+      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:630932c66f9fe9c48682ebff7f2242e019c3302f633329434455bc1c27daba73
+      sourceTag: es-agent-runtime-slim-base-e45e5b63d-20261207-amd64
+      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
       requiredEnvironment:
         - name: PLATFORM_URL
           value: platform-url-origin
@@ -167,3 +168,14 @@ spec:
         scope: local contract, operator rendering, and image inventory for both profiles
         result: passed
         report: docs/agent-runtime/candidate-refresh.md#revision-6-validation
+    - revision: 7
+      date: "2026-12-10"
+      change: Pin the Runtime, MLTK carrier, schema setup, and SLIM images selected for CPU Launchpad testing.
+      source: CPU image catalog and verified Oregon and Ohio ECR manifests
+      previousImages:
+        runtimeBase: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
+        launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
+        schemaSetup: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e
+        slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64
+      previousDigests:
+        schemaSetup: sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987
