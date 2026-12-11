@@ -3,11 +3,11 @@ manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 8
+  revision: 9
   updated: "2026-12-11"
   runtimeVersion: v2.0.0
   contractVersion: v1
-  compatibilityPair: cpu-launchpad-20261211
+  compatibilityPair: cpu-launchpad-mcp-20261211
   qualification: pending
   # Story-owner review excludes these metadata checks from MPR-188.
   skippedChecks:
@@ -23,9 +23,9 @@ spec:
       evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
     launchpadCarrier:
       role: Agent Launchpad carrier and MLTK provider image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:9705a8a7a3852ec0822921efac3f055b037d04609ab256eb5fa4508a209e696b
-      sourceTag: 202612071304-214a3b5435
-      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
+      image: 658391232643.dkr.ecr.us-east-2.amazonaws.com/ml-platform/mirror/agent-runtime-provider-mltk@sha256:8c1f220696bfffbdd3adb5f1514ddef5aa7ea5b310ed272511933b90e86e412f
+      sourceTag: mpr198-custom-no-reasoning-d1df2300c511
+      evidence: Rebuilt product wheel at d1df2300c511 over the pinned carrier dependencies; immutable Ohio image published and deployed for CPU qualification
       provider: mltk
       agentModule: agentcore_operations.loader:MLTKAgentLoader
     schemaSetup:
@@ -185,3 +185,9 @@ spec:
       source: SLIM commit ae745d0e53d0; immutable Linux/AMD64 source and Ohio mirror verified during CPU qualification
       previousImages:
         slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:630932c66f9fe9c48682ebff7f2242e019c3302f633329434455bc1c27daba73
+    - revision: 9
+      date: "2026-12-11"
+      change: Preserve explicit Custom LLM disabled reasoning so the CPU model returns structured answers within its token limit.
+      source: MLTK d1df2300c511; rebuilt wheel with unchanged carrier dependency layers, qualified with Runtime Splunk CA trust
+      previousImages:
+        launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:9705a8a7a3852ec0822921efac3f055b037d04609ab256eb5fa4508a209e696b

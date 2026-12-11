@@ -72,6 +72,12 @@ spec:
       loader: agentcore_operations.loader:MLTKAgentLoader
       status: pending
 
+    - id: cpu-mltk-mcp-20261211
+      provider: mltk
+      image: 658391232643.dkr.ecr.us-east-2.amazonaws.com/ml-platform/mirror/agent-runtime-provider-mltk@sha256:8c1f220696bfffbdd3adb5f1514ddef5aa7ea5b310ed272511933b90e86e412f
+      loader: agentcore_operations.loader:MLTKAgentLoader
+      status: pending
+
   # Populate with one record for every tested base/carrier combination.
   #
   # Example shape (illustrative only; not a certified pair):
@@ -116,4 +122,15 @@ spec:
         scope: CPU qualification candidate; product assertions remain required
         candidateManifestRevision: 8
         reportRef: docs/agent-runtime/candidate-refresh.md#revision-8-cpu-qualification-candidate
+        productQualification: pending
+
+    - id: cpu-launchpad-mcp-20261211
+      baseRef: cpu-runtime-20261211
+      carrierRef: cpu-mltk-mcp-20261211
+      contractVersion: v1
+      status: pending
+      validation:
+        scope: CPU qualification with disabled Custom LLM reasoning and verified Runtime MCP TLS
+        candidateManifestRevision: 9
+        reportRef: docs/agent-runtime/candidate-refresh.md#revision-9-cpu-mcp-and-reasoning
         productQualification: pending

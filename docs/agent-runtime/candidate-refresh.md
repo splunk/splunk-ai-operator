@@ -77,3 +77,16 @@ top-level `structuredOutput`, which Runtime rejected with HTTP 422 and AITK
 reported as an internal server error. Other candidate images are unchanged.
 The Linux/AMD64 image exists in both Oregon and the Ohio mirror; live CPU
 qualification is recorded in ai-tier-automation's pipeline evidence.
+
+## Revision 9 CPU MCP and reasoning
+
+Revision 9 rebuilds the product wheel at MLTK commit `d1df2300c511` over the
+previous carrier's unchanged dependency layers. Custom LLM's explicit `NONE`
+reasoning setting reaches the OpenAI-compatible server as `none`; omission had
+allowed Qwen to exhaust the response limit on reasoning without an answer.
+The matching operator mounts the explicitly configured Splunk CA into Runtime
+for verified MCP HTTPS. A supplied complete trust-bundle environment setting
+continues to take precedence. The default configured bundle applies to all
+Runtime HTTPS clients, matching SLIM's existing CA-reference behavior.
+The new carrier is pinned by its immutable Ohio mirror digest. Product
+qualification remains pending until the live CPU pipeline completes.
