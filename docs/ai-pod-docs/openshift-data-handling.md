@@ -50,6 +50,11 @@ before removing an installation.
   request. Review the selected provider's processing location, access and
   retention before enabling the connection.
 - **Installation and support.** Standard installs can reach configured
-  registries, chart repositories and model sources. Review the
-  [OpenShift network requirements](./openshift-readme.md#requirements) and
-  inspect diagnostic artifacts before sharing them with a support recipient.
+  registries, chart repositories and model sources. See the
+  [OpenShift network requirements](./openshift-readme.md#network-requirements).
+  The installer's `diagnose` command writes a local support archive for
+  troubleshooting. With cluster access it can include resource details, events,
+  and current and previous pod logs across namespaces. It also includes
+  installer logs, tool versions and a configuration copy with selected
+  credentials redacted. Logs and resource details can still contain customer
+  data. Review the archive before sharing it.
