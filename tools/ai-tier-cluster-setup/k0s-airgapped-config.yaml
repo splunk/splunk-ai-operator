@@ -1,4 +1,4 @@
-# k0s configuration for Splunk AI tier on pre-provisioned,
+# k0s configuration for Splunk AI Tier on pre-provisioned,
 # air-gapped cluster nodes.
 #
 # In the standard one-command flow, the installer host must have internet
@@ -80,26 +80,26 @@ images:
   registryInsecure: true # Set false only for a HTTPS registry.
 
   operator:
-    image: "splunk/splunk-ai-operator:v1.0"
+    image: "splunk/splunk-ai-operator:v1.0.1"
 
   splunk:
     image: "splunk/splunk:10.2-rhel9"
     operatorImage: "splunk/splunk-operator:3.0.0"
 
   ray:
-    headImage: "splunk/ai-tier-ray-head:v1.0"
-    workerImage: "splunk/ai-tier-ray-worker:v1.0"
+    headImage: "splunk/ai-tier-ray-head:v1.0.1"
+    workerImage: "splunk/ai-tier-ray-worker:v1.0.1"
 
   weaviate:
     image: "semitechnologies/weaviate:stable-v1.28-007846a"
 
   saia:
-    apiImage: "splunk/ai-tier-saia-api:v1.0"
-    apiV2Image: "splunk/ai-tier-saia-api-v2:v1.0"
-    dataLoaderImage: "splunk/ai-tier-saia-data-loader:v1.0"
+    apiImage: "splunk/ai-tier-saia-api:v1.0.1"
+    apiV2Image: "splunk/ai-tier-saia-api-v2:v1.0.1"
+    dataLoaderImage: "splunk/ai-tier-saia-data-loader:v1.0.1"
 
   slim:
-    apiImage: "splunk/ai-tier-slim-service:v1.0"
+    apiImage: "splunk/ai-tier-slim-service:v1.0.1"
 
   fluentBit:
     image: "fluent/fluent-bit:1.9.6"
