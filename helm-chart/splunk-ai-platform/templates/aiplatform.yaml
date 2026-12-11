@@ -6,6 +6,9 @@ metadata:
   labels:
     {{- include "splunk-ai-platform.labels" . | nindent 4 }}
 spec:
+  {{- with .Values.profile }}
+  profile: {{ . | quote }}
+  {{- end }}
   # Object storage configuration (required)
   objectStorage:
     path: {{ .Values.objectStorage.path | required "objectStorage.path is required" | quote }}

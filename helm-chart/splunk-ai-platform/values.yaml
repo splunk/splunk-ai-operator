@@ -36,6 +36,9 @@ fullnameOverride: ""
 # Override the namespace for the Splunk AI tier deployment
 namespaceOverride: ""
 
+# Set to fullfeature to enable the managed Agent Runtime route through SLIM.
+profile: ""
+
 # Storage volume
 objectStorage:
   # Remote volume URI in the format s3://bucketname/<path prefix>

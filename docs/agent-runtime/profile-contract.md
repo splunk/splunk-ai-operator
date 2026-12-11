@@ -23,6 +23,9 @@ The selector is `aiPlatform.profile` in the installer configuration and
 `spec.profile` on the `AIPlatform` CR. The Go helpers are
 `AIPlatformProfile.Resolve()`, `AIPlatformSpec.ResolvedProfile()` and
 `AIPlatformSpec.ValidateProfile()` in `api/v1/aiplatform_profile.go`.
+When deploying the GPU-backed `splunk-ai-platform` Helm chart, set the top-level
+`profile` value to `fullfeature` to publish the managed SLIM route. An empty
+value omits `spec.profile` from the rendered `AIPlatform`.
 
 ## Compatibility rule for existing configurations
 
