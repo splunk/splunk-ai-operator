@@ -3,8 +3,8 @@ manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 10
-  updated: '2026-12-11'
+  revision: 11
+  updated: '2026-12-14'
   runtimeVersion: v2.0.0
   contractVersion: v1
   compatibilityPair: cpu-launchpad-mcp-20261211
@@ -215,9 +215,15 @@ spec:
     previousImages:
       launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:9705a8a7a3852ec0822921efac3f055b037d04609ab256eb5fa4508a209e696b
   - revision: 10
-    date: '2026-12-11'
-    change: Synthetic SLIM refresh fixture after CPU revision 9
-    source: local contract fixture
+    date: '2026-12-14'
+    change: Select the supplied SLIM image with 10.4 changes for MPR-212 CPU qualification.
+    source: User-supplied Ohio ECR image; index and Linux/AMD64 member verified on 2026-12-14
     previousImages:
       slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:243a7881af9ddc277d81bf7b7b23c1ffb7f7d5e91a4313043bfa0933d32618fa
+  - revision: 11
+    date: '2026-12-14'
+    change: Synthetic SLIM refresh fixture after CPU revision 10
+    source: local contract fixture
+    previousImages:
+      slim: 658391232643.dkr.ecr.us-east-2.amazonaws.com/ml-platform/mirror/ai-tier-slim-api@sha256:8f8b154c06e52da3cf53665f8bae2419192a0d4adf2cea857269b2822961eb28
   synthetic: true

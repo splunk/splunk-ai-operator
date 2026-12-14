@@ -3,8 +3,8 @@ manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 9
-  updated: "2026-12-11"
+  revision: 10
+  updated: "2026-12-14"
   runtimeVersion: v2.0.0
   contractVersion: v1
   compatibilityPair: cpu-launchpad-mcp-20261211
@@ -42,9 +42,9 @@ spec:
         evidence: source commit supplied by story owner; Dockerfile and SQL inspected at that commit
     slim:
       role: SLIM API image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:243a7881af9ddc277d81bf7b7b23c1ffb7f7d5e91a4313043bfa0933d32618fa
-      sourceTag: aitier-rtx-feature-ae745d0e53d0
-      evidence: Oregon source and Ohio linux/amd64 mirror verified for the CPU catalog
+      image: 658391232643.dkr.ecr.us-east-2.amazonaws.com/ml-platform/mirror/ai-tier-slim-api@sha256:8f8b154c06e52da3cf53665f8bae2419192a0d4adf2cea857269b2822961eb28
+      sourceTag: playground-es-runtime-auth-789b7201a33b-mirror-f1decaf67125
+      evidence: Ohio ECR index and Linux/AMD64 member sha256:e8101fde53aab3df0c26b1dbce8fb3177441ac7e844a0845ae709fc46dad90f6 verified; qualification pending for this candidate
       requiredEnvironment:
         - name: PLATFORM_URL
           value: platform-url-origin
@@ -191,3 +191,9 @@ spec:
       source: MLTK d1df2300c511; rebuilt wheel with unchanged carrier dependency layers, qualified with Runtime Splunk CA trust
       previousImages:
         launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:9705a8a7a3852ec0822921efac3f055b037d04609ab256eb5fa4508a209e696b
+    - revision: 10
+      date: "2026-12-14"
+      change: Select the supplied SLIM image with 10.4 changes for MPR-212 CPU qualification.
+      source: User-supplied Ohio ECR image; index and Linux/AMD64 member verified on 2026-12-14
+      previousImages:
+        slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api@sha256:243a7881af9ddc277d81bf7b7b23c1ffb7f7d5e91a4313043bfa0933d32618fa
