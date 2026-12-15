@@ -1403,29 +1403,17 @@ oc logs -n splunk-ai-operator-system deploy/splunk-ai-operator-controller-manage
 
 ### Data handling and retention
 
-The data AI POD processes depends on the installed Splunk apps and enabled features.
-
-| Data | Why it is used | Where it is processed or stored |
-| --- | --- | --- |
-| Chat prompts, replies, titles, and tool results | Generate answers, display chat history, and resume a conversation | SAIA and the selected model. SAIA v2 can store chats in the customer object store. |
-| Chat and response IDs, ownership metadata, and checkpoints | Associate data with the right chat and resume agent work | SAIA, conversation storage, and configured checkpoint storage. |
-| SPL history, user and role attributes, saved reports, and macro, lookup, or field summaries | Retrieve past searches and ground responses in Splunk data | SAIA and Weaviate when enabled. Supported field summaries can use the object store. |
-| Toolkit inputs, forecasts, model weights, and staging metadata | Run the selected model and return predictions | SLIM, model workloads, the Splunk app, and the configured model store. |
-| Queued uploads, retry state, and failed-task payloads | Process uploads and investigate or retry failures | SAIA workers and the customer object store. |
-| Tokens, signing-key references, and storage or HEC credentials | Validate identities and authorize access to configured services | The components that use the relevant service. |
-| Request status, timing, and source address, plus health metrics and audit or usage events | Diagnose failures, monitor workloads, and record access or usage | Cluster logs and events, customer Splunk HEC and indexes, as configured. |
-
-- **Retention.** Context Off does not erase previous uploads. Chat deletion can
-  leave separate Splunk audit and usage copies. Verify the effective retention
-  for objects and versions, vectors, failed tasks, indexes, and backups.
-- **Telemetry and egress.** The Operator sets vendor telemetry opt-outs for Ray,
-  vLLM, and Weaviate. Check effective settings after upgrades or overrides.
-  Customer HEC metrics and Splunk Products Telemetry have separate controls.
-  For external model traffic, see [Bring Your Own LLM](#bring-your-own-llm).
-- **Support.** The installer's `diagnose` command creates a local archive with
-  installer logs, resource details, events, and current and previous pod logs
-  across accessible namespaces. The config copy redacts selected credentials.
-  Review logs and resource details for customer data before sharing.
+- **Feature data.** Splunk AI Assistant uses prompts, replies, and tool results
+  to answer questions and resume chats. It can store chats in the customer
+  object store and use search history and saved reports in Weaviate when
+  personalization is enabled. Splunk AI Toolkit processes inputs such as time
+  series to return predictions.
+- **Retention and deletion.** Turning Context off does not erase earlier
+  uploads, and chat deletion can leave Splunk audit and usage records. Check
+  retention for object storage, vector data, Splunk indexes, and backups.
+- **Outbound data.** The Operator sets vendor telemetry opt-outs for Ray, vLLM,
+  and Weaviate. Customer HEC metrics and Splunk Products Telemetry have separate
+  controls. For external model requests, see [Bring Your Own LLM](#bring-your-own-llm).
 
 ## Troubleshooting
 
