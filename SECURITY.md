@@ -207,7 +207,7 @@ rbac-tool viz --include-subjects=".*splunk.*"
 
 The Splunk AI Operator is designed to support deployments in regulated environments. For compliance requirements:
 
-- **Privacy**: AI POD workloads can process customer and personal data. See [Data handling and retention](docs/ai-pod-docs/openshift-readme.md#data-handling-and-retention) for data purposes, storage, and customer controls.
+- **Privacy**: See [Data handling and retention](docs/ai-pod-docs/openshift-readme.md#data-handling-and-retention) for data use in customer-managed OpenShift deployments.
 - **HIPAA**: Can be deployed in HIPAA-compliant Kubernetes clusters with appropriate controls
 - **SOC 2**: Follow security best practices and enable audit logging
 - **FedRAMP**: Use in approved cloud environments with required security controls

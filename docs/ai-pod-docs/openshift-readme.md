@@ -33,7 +33,6 @@ For the condensed installation checklist, see
   - [Advanced topics](#advanced-topics)
   - [Default services and ports](#default-services-and-ports)
   - [Security and production considerations](#security-and-production-considerations)
-    - [Data handling and retention](#data-handling-and-retention)
   - [Troubleshooting](#troubleshooting)
     - [OpenShift troubleshooting guide](./openshift-troubleshooting.md)
   - [Uninstall](#uninstall)
@@ -326,7 +325,7 @@ Allow these flows for the selected installation and integration path:
 | SAIA and SLIM workloads | Bundled Splunk management service on TCP 8089 | Fetch signing keys and validate JWTs |
 | Internal OpenTelemetry collectors | Bundled Splunk HEC service on TCP 8088 | Send internal telemetry |
 | Splunk Enterprise, only when using Bring Your Own LLM | Customer OIDC token endpoint | Obtain a token for the configured model provider |
-| SAIA v2, only when using Bring Your Own LLM | Customer-managed model endpoint | Run inference with the configured provider |
+| SAIA v2, only when using Bring Your Own LLM | Customer-configured model endpoint | Run inference with the configured provider |
 
 The Splunk instance and the user's browser must each be able to resolve and
 reach the appropriate Route. A laptop VPN does not provide connectivity for an
@@ -1402,6 +1401,8 @@ oc logs -n splunk-ai-operator-system deploy/splunk-ai-operator-controller-manage
   OpenTelemetry only for the bundled Splunk deployment.
 
 ### Data handling and retention
+
+AI POD workloads run in your OpenShift cluster.
 
 - **Feature data.** Splunk AI Assistant uses prompts, replies, and tool results
   to answer questions and resume chats. It can store chats in the customer
