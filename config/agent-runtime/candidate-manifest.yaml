@@ -3,11 +3,11 @@ manifestVersion: 1
 metadata:
   name: mpr-188-initial
 spec:
-  revision: 6
-  updated: "2026-12-02"
+  revision: 7
+  updated: "2026-12-16"
   runtimeVersion: v2.0.0
   contractVersion: v1
-  compatibilityPair: mpr188-fixtures-20261202
+  compatibilityPair: mpr316-runtime-mltk
   qualification: pending
   # Story-owner review excludes these metadata checks from MPR-188.
   skippedChecks:
@@ -18,32 +18,33 @@ spec:
   components:
     runtimeBase:
       role: Agent Runtime base image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
-      sourceTag: 202612021050-22c5235f28a8
-      evidence: fixture reference and digest supplied for the December validation
+      image: 658391232643.dkr.ecr.us-east-2.amazonaws.com/ml-platform/mirror/agent-runtime@sha256:c88575b93044db34be88065effc74c2c4de383fafee453326f4aae0e563f0fa5
+      sourceTag: main-999ce8fd13c3-amd64
+      evidence: Ohio linux/amd64 build of ai/ai-agent-runtime main at 999ce8fd13c3
     launchpadCarrier:
       role: Agent Launchpad carrier and MLTK provider image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
-      sourceTag: 202612021051-80a42569e0
-      evidence: fixture reference and digest supplied for the December validation
+      image: 658391232643.dkr.ecr.us-east-2.amazonaws.com/ml-platform/mirror/agent-runtime-provider-mltk@sha256:9705a8a7a3852ec0822921efac3f055b037d04609ab256eb5fa4508a209e696b
+      sourceTag: 202612071304-214a3b5435
+      evidence: Ohio mirror index with the selected Linux AMD64 provider image
       provider: mltk
       agentModule: agentcore_operations.loader:MLTKAgentLoader
     schemaSetup:
       role: Agent Runtime schema setup image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e
-      historicalTag: 202609171357-39c5803f686e
-      digest: sha256:5877fcbdea301b945af0be55eeb33bcb30c93b0e3b1906a58be779680650d987
-      evidence: full image reference supplied by story owner; digest retained from historical deployment handoff
+      image: 658391232643.dkr.ecr.us-east-2.amazonaws.com/ml-platform/mirror/agent-runtime-schema-setup@sha256:ae1b6e7113d65f8675714a70c281166407fa6722c96c4f0672decdb99c6c1291
+      sourceTag: 202611300742-999ce8fd13c3
+      digest: sha256:ae1b6e7113d65f8675714a70c281166407fa6722c96c4f0672decdb99c6c1291
+      evidence: Ohio mirror Linux AMD64 image built from ai/ai-agent-runtime at 999ce8fd13c3
       source:
         repository: https://cd.splunkdev.com/ai/ai-agent-runtime
-        commit: 5a91e68028ebfa9503963a983c967104fb6a8e92
+        commit: 999ce8fd13c3e53d4d946827254d1b35783c90e3
         dockerfile: cicd/docker/schema-setup/Dockerfile
         schema: agent-runtime/db/schema.sql
-        evidence: source commit supplied by story owner; Dockerfile and SQL inspected at that commit
+        evidence: revision recorded on the published Linux AMD64 image
     slim:
       role: SLIM API image
-      image: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64
-      evidence: candidate reference and AI_TIER_AGENT_RUNTIME_URL support confirmed by story owner
+      image: 658391232643.dkr.ecr.us-east-2.amazonaws.com/ml-platform/mirror/ai-tier-slim-api@sha256:76beba2d399d437d1c85a2a8b8f58cdccfec9b5b026f7fec80c6365d7f5dc001
+      sourceTag: es-agent-runtime-slim-base-bcc7715
+      evidence: Ohio mirror index with the selected Linux AMD64 SLIM API image
       requiredEnvironment:
         - name: PLATFORM_URL
           value: platform-url-origin
@@ -54,13 +55,13 @@ spec:
       delivery: Splunk app installed on Splunk
       appId: Splunk_ML_Toolkit
       appLabel: AI Toolkit
-      appVersion: 6.2.0
+      appVersion: 6.3.0
       build: generated-at-package-time
       buildPolicy: gulpfile.js replaces @build@ with new Date().valueOf(); githash records the source commit
       source:
         repository: https://cd.splunkdev.com/ML/mltk/mltk
-        branch: pmitra/aitk_app_runtime
-        commit: 82ee65f54f210887740c3d594cc5609de92d39f2
+        branch: feature/aitk-agent-runtime
+        commit: 5c674b379f7c21ec71ae5fd6f96cdf6c7457cd8e
       endpointContract:
         settingsPath: /services/mltk/ai_tier_settings
         basePath: /tenant/slim-api/v1alpha1
@@ -92,7 +93,7 @@ spec:
         - -f
         - /schema.sql
       idempotent: true
-      evidence: schema setup Dockerfile and SQL at ai/ai-agent-runtime commit 5a91e680
+      evidence: schema setup Dockerfile and SQL at ai/ai-agent-runtime commit 999ce8fd13c3
     readinessAndHealth:
       appliesTo:
         - Agent Runtime
@@ -167,3 +168,12 @@ spec:
         scope: local contract, operator rendering, and image inventory for both profiles
         result: passed
         report: docs/agent-runtime/candidate-refresh.md#revision-6-validation
+    - revision: 7
+      date: "2026-12-16"
+      change: Pin the Runtime, Launchpad carrier, schema setup, and SLIM images for MPR-316 Ubuntu CPU qualification.
+      source: Ohio mirror inputs for MPR-316 and the MLTK 6.3.0 MR 681 package.
+      previousImages:
+        runtimeBase: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime@sha256:2784d621916db2381e570f28380d57964a2711ddd45d028b188785a7f85ee01e
+        launchpadCarrier: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-provider-mltk@sha256:5cb890c6e9e8de7dea2d8587aa942203896f094a4f8f4e61159ad5b5cb4164d4
+        schemaSetup: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/agent-runtime-schema-setup:202609171357-39c5803f686e
+        slim: 658391232643.dkr.ecr.us-west-2.amazonaws.com/ml-platform/slim-api:es-runtime-sync-create-ready-21d4bf15f-20261116-amd64
