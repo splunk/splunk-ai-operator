@@ -13,7 +13,7 @@ Start with the symptom. If that doesn't solve it, collect information and get he
 
 | Symptom | Page |
 |---|---|
-| Splunk AI Assistant or the AI Toolkit gives errors such as 401, 403, or "issuer not allowed", or can't reach AI tier | [Splunk connection problems](splunk-connection.md) |
+| Splunk AI Assistant or the AI Toolkit gives errors such as 401, 403, or "issuer not allowed", or can't reach AI Tier | [Splunk connection problems](splunk-connection.md) |
 | Something broke after you upgraded Splunk Enterprise or an app | [Known issues](known-issues.md) |
 | Validation or install fails, pods don't start, or models are missing | [Installation problems](install-issues.md) |
 
@@ -49,7 +49,7 @@ CONFIG_FILE=./my-cluster-config.yaml ./k0s_cluster_with_stack.sh diagnose
 CONFIG_FILE=./my-openshift-cluster-config.yaml ./openshift_with_stack.sh diagnose
 ```
 
-The bundle is a `.tar.gz` file in the installer's `logs` folder, named `splunk-ai-diagnose-<date-time>.tar.gz`. It contains installer logs, node, pod, and service state, recent events, pod logs, the AI tier custom resources, and your configuration file. Object storage credentials, Hugging Face tokens, and password fields in the configuration are replaced with `<REDACTED>`. Check the bundle for anything else you don't want to share before you send it.
+The bundle is a `.tar.gz` file in the installer's `logs` folder, named `splunk-ai-diagnose-<date-time>.tar.gz`. It contains installer logs, node, pod, and service state, recent events, pod logs, the AI Tier custom resources, and your configuration file. Object storage credentials, Hugging Face tokens, and password fields in the configuration are replaced with `<REDACTED>`. Check the bundle for anything else you don't want to share before you send it.
 
 The bundle collects cluster state only if the cluster is reachable. Otherwise it includes the installer logs and configuration.
 

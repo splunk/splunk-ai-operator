@@ -402,7 +402,7 @@ Open `http://localhost:18001` and log in as `admin`.
 1. Install [Splunk AI Assistant](https://splunkbase.splunk.com/app/7245)
    version 2.3.2.
 2. Open **Splunk AI Assistant** to start the onboarding wizard. On **Getting
-   started**, select **AI tier** and click **Next**.
+   started**, select **AI Tier** and click **Next**.
 3. On **Configure SOK and Splunk AI Assistant**, enter the full Splunk AI
    Assistant Route printed in [Step 5](#step-5-verify-and-access-the-platform)
    in **Splunk AI Assistant Service URL**, then click **Complete Setup**.
@@ -415,11 +415,11 @@ Open `http://localhost:18001` and log in as `admin`.
    [platform-appropriate Python for Scientific Computing app](https://splunkbase.splunk.com/collections/machine_learning).
 2. Install [Splunk AI Toolkit](https://splunkbase.splunk.com/app/2890)
    version 6.1.0.
-3. Create a **Splunk AI tier** endpoint connection as described in the
+3. Create a **Splunk AI Tier** endpoint connection as described in the
    [full setup procedure](openshift-readme.md#install-and-configure-splunk-ai-toolkit).
 4. For both installer-deployed and external Splunk, use the SLIM Route printed
    in [Step 5](#step-5-verify-and-access-the-platform).
-5. Confirm that models appear, create a named Splunk AI tier LLM connection,
+5. Confirm that models appear, create a named Splunk AI Tier LLM connection,
    and run the post-install `ai` and `apply CDTSM` verification searches in
    [openshift-readme.md](openshift-readme.md#install-and-configure-splunk-ai-toolkit).
 

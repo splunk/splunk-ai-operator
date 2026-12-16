@@ -1,15 +1,15 @@
 ---
-title: Uninstall AI tier
+title: Uninstall AI Tier
 parent: Operate
 nav_order: 5
-description: "Remove AI tier and disconnect Splunk."
+description: "Remove AI Tier and disconnect Splunk."
 ---
 
-# Uninstall AI tier
+# Uninstall AI Tier
 
-1. In Splunk AI Assistant and the AI Toolkit, stop using the AI tier endpoints. Switch Splunk AI Assistant to Cloud Connected, or remove the AI tier connections.
+1. In Splunk AI Assistant and the AI Toolkit, stop using the AI Tier endpoints. Switch Splunk AI Assistant to Cloud Connected, or remove the AI Tier connections.
 
-2. Remove AI tier. Run the command from `tools/ai-tier-cluster-setup` with your configuration file. Each command asks you to confirm the cluster name.
+2. Remove AI Tier. Run the command from `tools/ai-tier-cluster-setup` with your configuration file. Each command asks you to confirm the cluster name.
 
    **Bare metal or VMs (k0s):**
 
@@ -17,7 +17,7 @@ description: "Remove AI tier and disconnect Splunk."
    CONFIG_FILE=./my-cluster-config.yaml ./k0s_cluster_with_stack.sh delete
    ```
 
-   `delete` removes all AI tier and Kubernetes resources, then stops and resets k0s on every node. The machines keep running.
+   `delete` removes all AI Tier and Kubernetes resources, then stops and resets k0s on every node. The machines keep running.
 
    To also remove k0s data directories, kubelet, CNI, and Calico files, and flush iptables rules on the nodes, use `clean-all` instead of `delete`.
 
