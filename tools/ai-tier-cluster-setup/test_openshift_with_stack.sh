@@ -1055,7 +1055,11 @@ _manifest_inventory_result() (
   local mode="$1"
   warn() { :; }
   manifest_without_namespaces() { printf '%s\n' 'apiVersion: apps/v1' 'kind: Deployment'; }
-  oc() { [[ "${mode}" == "existing" ]] && echo deployment.apps/existing; return 0; }
+  oc() {
+    cat >/dev/null
+    [[ "${mode}" == "existing" ]] && echo deployment.apps/existing
+    return 0
+  }
   manifest_has_existing_resources manifest.yaml
 )
 assert_rc "treats any existing manifest resource as pre-existing ownership" 0 \

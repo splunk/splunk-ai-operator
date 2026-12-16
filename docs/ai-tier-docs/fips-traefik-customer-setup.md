@@ -420,7 +420,7 @@ the AIPlatform and confirm the SAIA pod receives the configured
 5. In Splunk AI Assistant configuration, set the SAIA API URL to
    `https://<TRAEFIK_FQDN>` with no trailing slash. Save and confirm the
    health check succeeds. Open the assistant and confirm chat history loads.
-6. In Splunk AI Toolkit → Connections, set the Splunk AI tier endpoint to
+6. In Splunk AI Toolkit → Connections, set the Splunk AI Tier endpoint to
    `https://<TRAEFIK_FQDN>/tenant/slim-api/v1alpha1`. Test the connection and
    load the model list.
 7. To exercise the Slim inference and callback path, run this SPL from Splunk

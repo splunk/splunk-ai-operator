@@ -1,10 +1,10 @@
-# Splunk AI tier docs site (DRAFT, proposed 2026-11-17).
+# Splunk AI Tier docs site.
 # Same toolchain as the Splunk Operator for Kubernetes docs (https://splunk.github.io/splunk-operator/):
 # Jekyll + the Just the Docs theme, built by GitHub Actions, published to GitHub Pages.
 # Source of truth: the docs/ folder on the main branch of splunk/splunk-ai-operator.
 
-title: Splunk AI tier
-description: Install, connect, operate, and troubleshoot Splunk AI tier on infrastructure you control.
+title: Splunk AI Tier
+description: Install, connect, operate, and troubleshoot Splunk AI Tier on infrastructure you control.
 url: https://splunk.github.io
 baseurl: /splunk-ai-operator
 permalink: pretty
@@ -38,11 +38,11 @@ back_to_top_text: "Back to top"
 
 aux_links:
   "GitHub repository": "https://github.com/splunk/splunk-ai-operator"
-  "AI tier on Splunkbase": "https://splunkbase.splunk.com/app/9666"
+  "AI Tier on Splunkbase": "https://splunkbase.splunk.com/app/9666"
 aux_links_new_tab: true
 
 nav_external_links:
-  - title: AI tier on help.splunk.com
+  - title: AI Tier on help.splunk.com
     url: https://help.splunk.com/en/splunk-enterprise/deploy-splunk-ai/deploy-ai-tier
     opens_in_new_tab: true
 
@@ -53,9 +53,6 @@ gh_edit_repository: "https://github.com/splunk/splunk-ai-operator"
 gh_edit_branch: "main"
 gh_edit_source: docs
 gh_edit_view_mode: "edit"
-
-mermaid:
-  version: "10.9.1"   # same version as the SOK site
 
 callouts_level: quiet
 callouts:

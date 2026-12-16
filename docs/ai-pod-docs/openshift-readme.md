@@ -542,21 +542,21 @@ air-gapped deployment.
 |---|---|---|
 | `images.registry` | empty | Optional registry prefix for short image names |
 | `images.registryInsecure` | `true` | Enables plain-HTTP pulls from `images.registry`. Set `false` for Amazon ECR, Docker Hub, Harbor, or another trusted HTTPS registry. |
-| `images.operator.image` | `docker.io/splunk/splunk-ai-operator:v1.0` | Splunk AI Operator |
-| `images.ray.headImage` | `docker.io/splunk/ai-tier-ray-head:v1.0` | Ray head runtime |
-| `images.ray.workerImage` | `docker.io/splunk/ai-tier-ray-worker:v1.0` | Ray GPU worker runtime |
+| `images.operator.image` | `docker.io/splunk/splunk-ai-operator:v1.0.1` | Splunk AI Operator |
+| `images.ray.headImage` | `docker.io/splunk/ai-tier-ray-head:v1.0.1` | Ray head runtime |
+| `images.ray.workerImage` | `docker.io/splunk/ai-tier-ray-worker:v1.0.1` | Ray GPU worker runtime |
 | `images.weaviate.image` | `docker.io/semitechnologies/weaviate:stable-v1.28-007846a` | Weaviate vector database |
-| `images.saia.apiImage` | `docker.io/splunk/ai-tier-saia-api:v1.0` | SAIA API v1 |
-| `images.saia.apiV2Image` | `docker.io/splunk/ai-tier-saia-api-v2:v1.0` | SAIA API v2 |
-| `images.saia.dataLoaderImage` | `docker.io/splunk/ai-tier-saia-data-loader:v1.0` | SAIA post-install data loader |
-| `images.slim.apiImage` | `docker.io/splunk/ai-tier-slim-service:v1.0` | SLIM API used by AITK |
+| `images.saia.apiImage` | `docker.io/splunk/ai-tier-saia-api:v1.0.1` | SAIA API v1 |
+| `images.saia.apiV2Image` | `docker.io/splunk/ai-tier-saia-api-v2:v1.0.1` | SAIA API v2 |
+| `images.saia.dataLoaderImage` | `docker.io/splunk/ai-tier-saia-data-loader:v1.0.1` | SAIA post-install data loader |
+| `images.slim.apiImage` | `docker.io/splunk/ai-tier-slim-service:v1.0.1` | SLIM API used by AITK |
 | `images.splunk.image` | `docker.io/splunk/splunk:10.2-rhel9` | Bundled Splunk Enterprise; used only when `splunk.enabled: true` |
 | `images.splunk.operatorImage` | `docker.io/splunk/splunk-operator:3.0.0` | Splunk Operator; used only when `splunk.enabled: true` |
 | `images.fluentBit.image` | `docker.io/fluent/fluent-bit:1.9.6` | Fluent Bit sidecar |
 | `images.otelCollector.image` | `docker.io/otel/opentelemetry-collector-contrib:0.122.1` | OpenTelemetry Collector |
 | `images.nginx.image` | `docker.io/library/nginx:1.27-alpine` | SAIA reverse proxy |
 
-The application `v1.0` tags may be mutable, and workloads use
+The application `v1.0.1` tags may be mutable, and workloads use
 `imagePullPolicy: IfNotPresent`. For a controlled refresh, use a new immutable
 tag or image digest instead of reusing a changed tag.
 
@@ -941,7 +941,7 @@ oc get route saia \
 1. In Splunk Web, go to **Apps → Manage Apps → Install app from file**.
 2. Upload `Splunk_AI_Assistant_Cloud.tgz` and restart Splunk if prompted.
 3. Open **Splunk AI Assistant** to start the onboarding wizard. On **Getting
-   started**, select **AI tier** and click **Next**.
+   started**, select **AI Tier** and click **Next**.
 4. On **Configure SOK and Splunk AI Assistant**, under **Enter Splunk AI
    Assistant Service Details**, paste the full HTTP URL printed by the
    preceding command, for example `http://saia.<ingress-domain>`, into
@@ -961,7 +961,7 @@ Install the Python for Scientific Computing app first, then install
 prompted.
 
 AITK uses SLIM, not SAIA. In **Splunk AI Toolkit → Connections**, select
-**+ Connection → Endpoint → Splunk AI tier** and save an endpoint that includes
+**+ Connection → Endpoint → Splunk AI Tier** and save an endpoint that includes
 the complete API path:
 
 ```text
@@ -979,7 +979,7 @@ http://slim.<ingress-domain>/tenant/slim-api/v1alpha1
 
 Saving the endpoint validates its format but is not a complete connectivity
 test. Confirm that models appear when creating an LLM connection. To use the
-`ai` command, also create **+ Connection → LLM → Splunk AI tier LLM**, select a
+`ai` command, also create **+ Connection → LLM → Splunk AI Tier LLM**, select a
 model, and save the named connection.
 
 Run these searches as end-to-end smoke tests. Replace `<connection-name>` with

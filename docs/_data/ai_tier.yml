@@ -7,21 +7,21 @@
 # Sources: the installer scripts and config templates in tools/ai-tier-cluster-setup, and the guides in docs/.
 
 release:
-  version: "1.0.0"
-  ga_date: "September 2, 2026"
-  # The git ref customers clone for this release.
-  git_ref: "release/v1.0"
+  version: "1.0.1"
+  date: "December 9, 2026"
+  # The git ref customers clone for this release. Use the release branch: it carries this release's image tags.
+  git_ref: "release/v1.0.1"
 
 repo: https://github.com/splunk/splunk-ai-operator
 
 splunk:
   - component: Splunk Enterprise
-    k0s: "10.2"
-    ai_pod: "10.2"
-    note: "Splunk Enterprise 10.4 isn't supported in 1.0.0. See [Known issues](troubleshoot/known-issues.md)."   # links here are relative to docs/
+    k0s: "10.2 or 10.4"
+    ai_pod: "10.2 or 10.4"
+    note: "10.4 needs AI Tier 1.0.1 or later. See [Known issues](troubleshoot/known-issues.md)."   # links here are relative to docs/
   - component: "[Splunk AI Assistant](https://splunkbase.splunk.com/app/7245)"
-    k0s: "2.3.6"
-    ai_pod: "2.3.6"
+    k0s: "2.3.6 or 2.4"
+    ai_pod: "2.3.6 or 2.4"
     note: ""
   - component: "[Splunk AI Toolkit](https://splunkbase.splunk.com/app/2890)"
     k0s: "6.1.0 or later"
@@ -29,24 +29,24 @@ splunk:
     note: ""
 
 platforms:
-  - path: "Bare metal or VMs (k0s, installed by AI tier)"
+  - path: "Bare metal or VMs (k0s, installed by AI Tier)"
     kubernetes: "k0s v1.36.1 (validated)"
     installer_os: "RHEL 9.8 or RHEL 10.2 (x86_64)"
     node_os: "RHEL 9.8, RHEL 10.2, or Ubuntu 24.04"
     status: "Supported"
   - path: "Cisco AI POD for Splunk (OpenShift)"
     kubernetes: "OpenShift Container Platform 4.21.x"
-    installer_os: "RHEL 9.8 or RHEL 10.2; macOS 26.5.2 for connected installs only"
+    installer_os: "RHEL 9.8 or RHEL 10.2; macOS 26.5.2 for internet connected installs only"
     node_os: "RHCOS 9.6"
     status: "Supported"
   - path: "Amazon EKS and other existing Kubernetes"
     kubernetes: "Not qualified"
     installer_os: "n/a"
     node_os: "n/a"
-    status: "Not qualified in 1.0.0"
+    status: "Not qualified in 1.0.1"
 
 os_matrix:
-  - mode: "Connected"
+  - mode: "Internet connected"
     installer: "RHEL 9.8 or RHEL 10.2"
     nodes: "RHEL 9.8, RHEL 10.2, or Ubuntu 24.04"
     extra: "SSH from the installer to every node; outbound internet on installer and nodes"
@@ -69,45 +69,49 @@ hardware_k0s:
     cpu: "4 cores"
     ram: "8 GB"
     disk: "100 GB"
-    notes: "Kubernetes control plane"
+    details: "Kubernetes control plane"
   - role: CPU worker
     count: "1 or more"
     cpu: "8 cores"
     ram: "32 GB"
     disk: "200 GB"
-    notes: "Vector database, Ray head, SAIA API, SLIM, data loader, optional in-cluster Splunk"
-  - role: "GPU worker, L40S option"
-    count: "2 minimum"
+    details: "AI Tier services, and the optional in-cluster Splunk for testing"
+
+# GPU workers on bare metal or VMs: the customer picks ONE of these options.
+gpu_options_k0s:
+  - option: "NVIDIA L40S"
+    workers: "2"
+    gpus_per_worker: "4"
+    vram: "48 GB"
+    total_gpus: "8"
     cpu: "48 vCPU"
     ram: "384 GiB"
     disk: "500 GB"
-    notes: "4 × NVIDIA L40S (48 GB) per node; 8 GPUs total"
-  - role: "GPU worker, H100 option"
-    count: "2 minimum"
+  - option: "NVIDIA H100"
+    workers: "2"
+    gpus_per_worker: "1"
+    vram: "80 GB"
+    total_gpus: "2"
     cpu: "16 vCPU"
     ram: "256 GiB"
     disk: "500 GB"
-    notes: "1 × NVIDIA H100 (80 GB) per node; 2 GPUs total"
-  - role: "GPU worker, RTX PRO 6000 option"
-    count: "1 minimum"
+  - option: "NVIDIA RTX PRO 6000 Blackwell"
+    workers: "1"
+    gpus_per_worker: "2"
+    vram: "96 GB"
+    total_gpus: "2"
     cpu: "64 vCPU"
     ram: "256 GiB"
     disk: "500 GB"
-    notes: "2 × NVIDIA RTX PRO 6000 Blackwell (96 GB); 2 GPUs total"
 
+# Minimum AI Tier worker on a Cisco AI POD. Larger deployments raise the scale factor (operate/scale.md).
 hardware_ai_pod:
-  - role: "AI tier worker, scale factor 1 (minimum)"
+  - role: "AI Tier worker"
     count: "1"
     cpu: "64 allocatable vCPU"
     ram: "256 GiB"
     disk: "1 TiB"
-    notes: "2 × NVIDIA RTX PRO 6000 Blackwell (96 GB)"
-  - role: "AI tier worker, scale factor 2"
-    count: "1"
-    cpu: "128 allocatable vCPU"
-    ram: "512 GiB"
-    disk: "2 TiB"
-    notes: "4 × NVIDIA RTX PRO 6000 Blackwell (96 GB)"
+    details: "2 × NVIDIA RTX PRO 6000 Blackwell, 96 GB of GPU memory (VRAM) each"
 
 gpus:
   - gpu: "NVIDIA L40S (48 GB)"
@@ -120,7 +124,7 @@ gpus:
     setting: "`H100`"
   - gpu: "NVIDIA RTX PRO 6000 Blackwell (96 GB)"
     k0s: "Supported: 2 in total, for example 1 GPU worker with 2 GPUs"
-    ai_pod: "Supported: 2 per AI tier worker"
+    ai_pod: "Supported: 2 per AI Tier worker"
     setting: "`RTX_PRO_6000_BLACKWELL`"
   - gpu: "Other NVIDIA GPUs (for example H200, B200, A10, V100)"
     k0s: "Not supported"
@@ -167,9 +171,9 @@ ports:
   - port: "Your load balancer's HTTPS port (usually 443)"
     from: "Splunk search head, analysts' browsers"
     to: "Load balancer"
-    purpose: "HTTPS access to the AI tier endpoints"
+    purpose: "HTTPS access to the AI Tier endpoints"
   - port: "8089/TCP (Splunk management port)"
-    from: "AI tier worker nodes"
+    from: "AI Tier worker nodes"
     to: "Splunk search head"
     purpose: "Verify the tokens Splunk signs"
   - port: "Your registry's port (usually 443)"
@@ -199,14 +203,14 @@ install_time:
   prestaged: "30 to 60 minutes when models are already staged"
   # Plan for preparation (hardware, network, Splunk changes) on top of this.
 
-images_1_0:
-  - docker.io/splunk/ai-tier-saia-data-loader:v1.0
-  - docker.io/splunk/ai-tier-saia-api-v2:v1.0
-  - docker.io/splunk/ai-tier-saia-api:v1.0
-  - docker.io/splunk/ai-tier-ray-head:v1.0
-  - docker.io/splunk/ai-tier-ray-worker:v1.0
-  - docker.io/splunk/splunk-ai-operator:v1.0
-  - docker.io/splunk/ai-tier-slim-service:v1.0
+images:
+  - docker.io/splunk/ai-tier-saia-data-loader:v1.0.1
+  - docker.io/splunk/ai-tier-saia-api-v2:v1.0.1
+  - docker.io/splunk/ai-tier-saia-api:v1.0.1
+  - docker.io/splunk/ai-tier-ray-head:v1.0.1
+  - docker.io/splunk/ai-tier-ray-worker:v1.0.1
+  - docker.io/splunk/splunk-ai-operator:v1.0.1
+  - docker.io/splunk/ai-tier-slim-service:v1.0.1
   - docker.io/splunk/splunk:10.2-rhel9
   - docker.io/splunk/splunk-operator:3.0.0
   - docker.io/semitechnologies/weaviate:stable-v1.28-007846a

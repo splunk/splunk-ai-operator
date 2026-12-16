@@ -10,21 +10,23 @@ description: "Container images in each release, and where to find the full bill 
 ## Container images
 
 <!-- BEGIN GENERATED: images -->
-| Image (AI tier 1.0) |
+
+| Image (AI Tier 1.0.1) |
 |---|
-| `docker.io/splunk/ai-tier-saia-data-loader:v1.0` |
-| `docker.io/splunk/ai-tier-saia-api-v2:v1.0` |
-| `docker.io/splunk/ai-tier-saia-api:v1.0` |
-| `docker.io/splunk/ai-tier-ray-head:v1.0` |
-| `docker.io/splunk/ai-tier-ray-worker:v1.0` |
-| `docker.io/splunk/splunk-ai-operator:v1.0` |
-| `docker.io/splunk/ai-tier-slim-service:v1.0` |
+| `docker.io/splunk/ai-tier-saia-data-loader:v1.0.1` |
+| `docker.io/splunk/ai-tier-saia-api-v2:v1.0.1` |
+| `docker.io/splunk/ai-tier-saia-api:v1.0.1` |
+| `docker.io/splunk/ai-tier-ray-head:v1.0.1` |
+| `docker.io/splunk/ai-tier-ray-worker:v1.0.1` |
+| `docker.io/splunk/splunk-ai-operator:v1.0.1` |
+| `docker.io/splunk/ai-tier-slim-service:v1.0.1` |
 | `docker.io/splunk/splunk:10.2-rhel9` |
 | `docker.io/splunk/splunk-operator:3.0.0` |
 | `docker.io/semitechnologies/weaviate:stable-v1.28-007846a` |
 | `docker.io/otel/opentelemetry-collector-contrib:0.122.1` |
 | `docker.io/fluent/fluent-bit:1.9.6` |
 | `docker.io/library/nginx:1.27-alpine` |
+
 <!-- END GENERATED: images -->
 
 Air-gapped installs mirror these images. See [Mirror container images](../install/k0s-air-gapped.md#mirror-container-images).
@@ -41,7 +43,7 @@ For 1.0.0, see the [v1.0.0 release](https://github.com/splunk/splunk-ai-operator
 
 ## Models
 
-AI tier 1.0.0 stages these models from Hugging Face, more than 120 GB in total. Review each model's license on its Hugging Face page.
+AI Tier 1.0.1 stages these models from Hugging Face, more than 120 GB in total. Review each model's license on its Hugging Face page.
 
 | Model | Hugging Face repository |
 |---|---|

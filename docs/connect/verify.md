@@ -2,7 +2,7 @@
 title: Verify you get answers
 parent: Connect Splunk
 nav_order: 6
-description: "Step 7: confirm Splunk AI Assistant and the AI Toolkit get answers from AI tier."
+description: "Step 7: confirm Splunk AI Assistant and the AI Toolkit get answers from AI Tier."
 ---
 
 # Verify you get answers
@@ -11,7 +11,7 @@ This is step 7 of [Install in 7 steps](../get-started/install-in-7-steps.md). Do
 
 ## Splunk AI Assistant
 
-Open Splunk AI Assistant in Splunk Web and ask a question, for example "Show me the top 10 sourcetypes by event count." An answer with SPL means the whole path works: browser, search head, AI tier, and the model.
+Open Splunk AI Assistant in Splunk Web and ask a question, for example "Show me the top 10 sourcetypes by event count." An answer with SPL means the whole path works: browser, search head, AI Tier, and the model.
 
 ## AI Toolkit
 
@@ -27,7 +27,7 @@ Run these searches. `internet_traffic.csv` is a sample lookup that ships with th
 
 Forecast values, or anomaly annotations, in the results mean the search head reaches the AI Toolkit endpoint and the model answers.
 
-Then run a search with the `ai` command, using the AI tier LLM connection you created. For the arguments, see [About the ai command](https://help.splunk.com/en/?resourceId=MLApp_User_Aboutaicommand).
+Then run a search with the `ai` command, using the AI Tier LLM connection you created. For the arguments, see [About the ai command](https://help.splunk.com/en/?resourceId=MLApp_User_Aboutaicommand).
 
 ## If something doesn't work
 

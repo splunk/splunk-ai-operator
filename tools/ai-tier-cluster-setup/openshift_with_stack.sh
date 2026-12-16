@@ -8,7 +8,7 @@ cleanup_tmp() { [[ ${#TMP_FILES[@]} -gt 0 ]] && rm -f "${TMP_FILES[@]}" 2>/dev/n
 trap cleanup_tmp EXIT
 
 # =============================================================================
-# OpenShift Cluster Setup Script for Splunk AI tier
+# OpenShift Cluster Setup Script for Splunk AI Tier
 # =============================================================================
 # Installs/removes the Splunk AI Operator stack onto an existing OpenShift
 # cluster. Assumes you are already logged in via `oc login` or have a valid
@@ -3940,7 +3940,7 @@ create_image_pull_secrets() {
 # ====== MAIN INSTALL ======
 main_install() {
   log "============================================"
-  log " Splunk AI tier — OpenShift Install"
+  log " Splunk AI Tier — OpenShift Install"
   log "============================================"
 
   # Sync SILENT_INSTALL ↔ AUTO_APPROVE
@@ -4125,7 +4125,7 @@ main_install() {
 # ====== MAIN DELETE ======
 main_delete() {
   log "============================================"
-  log " Splunk AI tier — OpenShift Cleanup"
+  log " Splunk AI Tier — OpenShift Cleanup"
   log "============================================"
 
   load_config
@@ -4580,7 +4580,7 @@ usage() {
 Usage: $(basename "$0") [install|validate|stage-artifacts|clean-all|verify-pods|diagnose] [options]
 
   install [--silent|-s]
-                Deploy the Splunk AI tier stack onto an existing OpenShift cluster.
+                Deploy the Splunk AI Tier stack onto an existing OpenShift cluster.
                   --silent / -s  Non-interactive: skip all prompts (equivalent to SILENT_INSTALL=true).
   validate      Check configuration completeness without changing the cluster.
   clean-all     Remove installer-owned resources without resetting nodes or

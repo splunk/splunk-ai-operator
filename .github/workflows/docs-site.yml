@@ -1,4 +1,4 @@
-# Builds the AI tier docs site from docs/ and publishes it to GitHub Pages.
+# Builds the AI Tier docs site from docs/ and publishes it to GitHub Pages.
 # One-time setup (repo admin): Settings > Pages > Build and deployment > Source: "GitHub Actions".
 name: Docs site
 

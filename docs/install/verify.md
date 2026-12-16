@@ -2,7 +2,7 @@
 title: Check the platform
 parent: Install
 nav_order: 5
-description: "End of step 5: confirm the cluster and AI tier are healthy before you connect Splunk."
+description: "End of step 5: confirm the cluster and AI Tier are healthy before you connect Splunk."
 ---
 
 # Check the platform

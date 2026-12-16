@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 230" width="900" height="230" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title id="t">Load balancer in front of AI Tier</title>
+<desc id="d">Analysts' browsers and the Splunk search head connect over HTTPS, usually on port 443, to your load balancer, which terminates TLS. The load balancer forwards plain HTTP to the AI Tier worker nodes on NodePort 30080 for the AI Assistant endpoint and 30081 for the AI Toolkit endpoint.</desc>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#4a5160"/></marker><marker id="tail" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#4a5160"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<rect x="30" y="36" width="200" height="58" rx="10" fill="#ffffff" stroke="#c7ccd6" stroke-width="1.25"/>
+<text x="130.0" y="70.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Analysts' browsers</text>
+<rect x="30" y="136" width="200" height="58" rx="10" fill="#ffffff" stroke="#c7ccd6" stroke-width="1.25"/>
+<text x="130.0" y="170.0" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Splunk search head</text>
+<rect x="350" y="66" width="200" height="98" rx="10" fill="#ffffff" stroke="#1f2430" stroke-width="1.5"/>
+<text x="450" y="106" font-size="14" font-weight="600" fill="#1f2430" text-anchor="middle">Your load balancer</text>
+<text x="450" y="125" font-size="12" font-weight="400" fill="#5c6372" text-anchor="middle">Terminates TLS</text>
+<path d="M232,65 L290,65 L290,100 L348,100" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<path d="M232,165 L290,165 L290,130 L348,130" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="290" y="50" font-size="12" font-weight="500" fill="#5c6372" text-anchor="middle">HTTPS (443)</text>
+<text x="290" y="188" font-size="12" font-weight="500" fill="#5c6372" text-anchor="middle">HTTPS (443)</text>
+<rect x="670" y="30" width="200" height="170" rx="12" fill="#f3f0fd" stroke="#5e41d0" stroke-width="1.6"/>
+<text x="770" y="60" font-size="14" font-weight="700" fill="#1f2430" text-anchor="middle">AI Tier worker nodes</text>
+<rect x="688" y="82" width="164" height="30" rx="15.0" fill="#e6e0fb" stroke="#5e41d0" stroke-width="1.25"/>
+<text x="770.0" y="101.5" font-size="12.5" font-weight="600" fill="#1f2430" text-anchor="middle">30080 · AI Assistant</text>
+<rect x="688" y="124" width="164" height="30" rx="15.0" fill="#e6e0fb" stroke="#5e41d0" stroke-width="1.25"/>
+<text x="770.0" y="143.5" font-size="12.5" font-weight="600" fill="#1f2430" text-anchor="middle">30081 · AI Toolkit</text>
+<text x="770" y="182" font-size="12" font-weight="400" fill="#5c6372" text-anchor="middle">NodePorts, plain HTTP</text>
+<path d="M552,115 L668,115" fill="none" stroke="#4a5160" stroke-width="1.5" marker-end="url(#head)"/>
+<text x="610" y="106" font-size="12" font-weight="500" fill="#5c6372" text-anchor="middle" stroke="#ffffff" stroke-width="5" stroke-linejoin="round" paint-order="stroke">HTTP</text>
+</svg>
