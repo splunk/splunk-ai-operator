@@ -1411,7 +1411,8 @@ AI POD workloads run in your OpenShift cluster.
   series to return predictions.
 - **Retention and deletion.** Turning Context off does not erase earlier
   uploads, and chat deletion can leave Splunk audit and usage records. Check
-  retention for object storage, vector data, Splunk indexes, and backups.
+  retention for object storage, vector data, Splunk indexes, and backups. To
+  remove the AI POD and its data, see [Uninstall](#uninstall).
 - **Outbound data.** The Operator sets vendor telemetry opt-outs for Ray, vLLM,
   and Weaviate. Customer HEC metrics and Splunk Products Telemetry have separate
   controls. For external model requests, see [Bring Your Own LLM](#bring-your-own-llm).
@@ -1428,7 +1429,11 @@ air-gap, workload, Route, and Splunk app troubleshooting workflow.
 CONFIG_FILE="$CONFIG_FILE" ./openshift_with_stack.sh clean-all
 ```
 
-This leaves the OpenShift cluster and its nodes running. If the installer
+`clean-all` does not change your customer-managed object storage bucket. To
+remove its data permanently, delete it with your object storage tools. Keep it
+only if you plan to reinstall.
+
+`clean-all` leaves the OpenShift cluster and its nodes running. If the installer
 created the AI POD namespace, cleanup normally deletes that namespace and
 everything later added to it. If the namespace existed before installation,
 cleanup preserves it while removing the configured AIPlatform, SAIA and SLIM
