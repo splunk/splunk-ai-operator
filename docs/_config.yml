@@ -82,6 +82,9 @@ exclude:
   - ai-tier-docs
   - ai-pod-docs
   - splunk-ai-operator-docs
+  # Engineering design and validation records for the AgentRuntime work; they link to source files
+  # outside docs/ and are not customer documentation.
+  - agent-runtime
 
 defaults:
   - scope:
