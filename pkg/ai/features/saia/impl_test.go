@@ -936,6 +936,11 @@ func Test_reconcileNginxConfigMap(t *testing.T) {
 
 	conf := cm.Data["nginx.conf"]
 	assert.NotEmpty(t, conf)
+	// The access format should contain only operational metadata.
+	assert.Contains(t, conf, `log_format routing '$remote_addr - [$time_local] method=$request_method '
+                       'status=$status upstream=$upstream_addr '
+                       'rt=$request_time uct=$upstream_connect_time urt=$upstream_response_time';`)
+	assert.Contains(t, conf, "access_log /dev/stdout routing;")
 
 	// v2 routing: ANY path containing "/saia-api-v2/" — with or without a
 	// tenant prefix — must be sent to the v2 upstream. The regex must NOT

@@ -1519,7 +1519,7 @@ events {
 }
 
 http {
-    log_format routing '$remote_addr - [$time_local] "$request" '
+    log_format routing '$remote_addr - [$time_local] method=$request_method '
                        'status=$status upstream=$upstream_addr '
                        'rt=$request_time uct=$upstream_connect_time urt=$upstream_response_time';
 

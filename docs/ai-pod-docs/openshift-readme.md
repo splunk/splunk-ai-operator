@@ -324,7 +324,8 @@ Allow these flows for the selected installation and integration path:
 | User browser and Splunk Enterprise | OpenShift router on TCP 80 | Reach the supported HTTP SAIA and SLIM Routes |
 | SAIA and SLIM workloads | Bundled Splunk management service on TCP 8089 | Fetch signing keys and validate JWTs |
 | Internal OpenTelemetry collectors | Bundled Splunk HEC service on TCP 8088 | Send internal telemetry |
-| Splunk Enterprise, only when using Bring Your Own LLM | Customer OIDC token endpoint and LLM endpoint | Authenticate to and invoke the custom model provider |
+| Splunk Enterprise, only when using Bring Your Own LLM | Customer OIDC token endpoint | Obtain a token for the configured model provider |
+| SAIA v2, only when using Bring Your Own LLM | Customer-configured model endpoint | Run inference with the configured provider |
 
 The Splunk instance and the user's browser must each be able to resolve and
 reach the appropriate Route. A laptop VPN does not provide connectivity for an
@@ -1193,9 +1194,12 @@ does not change the OpenShift installation or the SAIA and SLIM endpoints.
    connection.
 5. Start a chat and confirm that it uses the customer-managed model.
 
-The Splunk host must be able to resolve and reach both the OIDC token endpoint
-and the custom LLM endpoint. This workflow is not available on cloud or
-cloud-connected stacks.
+The Splunk host must be able to resolve and reach the OIDC token endpoint.
+SAIA v2 must be able to resolve and reach the configured model endpoint.
+Inference requests can include prompts, conversation context, and Splunk
+search results. Review the provider's processing location, access, and
+retention before enabling this connection. This workflow is not available on
+cloud or cloud-connected stacks.
 
 ## Advanced Topics
 
@@ -1395,6 +1399,22 @@ oc logs -n splunk-ai-operator-system deploy/splunk-ai-operator-controller-manage
 - External Splunk integration is limited to JWT validation through its
   management issuer on port 8089. The current installer configures HEC and
   OpenTelemetry only for the bundled Splunk deployment.
+
+### Data handling and retention
+
+AI POD workloads run in your OpenShift cluster.
+
+- **Feature data.** Splunk AI Assistant uses prompts, replies, and tool results
+  to answer questions and resume chats. It can store chats in the customer
+  object store and use search history and saved reports in Weaviate when
+  personalization is enabled. Splunk AI Toolkit processes inputs such as time
+  series to return predictions.
+- **Retention and deletion.** Turning Context off does not erase earlier
+  uploads, and chat deletion can leave Splunk audit and usage records. Check
+  retention for object storage, vector data, Splunk indexes, and backups.
+- **Outbound data.** The Operator sets vendor telemetry opt-outs for Ray, vLLM,
+  and Weaviate. Customer HEC metrics and Splunk Products Telemetry have separate
+  controls. For external model requests, see [Bring Your Own LLM](#bring-your-own-llm).
 
 ## Troubleshooting
 
