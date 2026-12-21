@@ -333,6 +333,8 @@ external Splunk server or for workloads running inside OpenShift.
 
 The supported SAIA and SLIM exposure uses HTTP on TCP 80. HTTPS Route TLS and
 workload mTLS are not configured or qualified by this installation workflow.
+For HTTPS from outside the cluster, use your own ingress or gateway (for example
+Traefik) in front of the Routes. Traffic inside the cluster stays on HTTP.
 
 ### External content dependencies
 
@@ -1125,8 +1127,8 @@ oc get route saia \
 
 The user's browser calls the configured Splunk AI Assistant Route directly. The
 HTTP Route must therefore be resolvable and reachable from the browser, not
-only from Splunk. Do not change the configured URL to `https://`; HTTPS is not
-supported by this installation workflow.
+only from Splunk. The Route itself serves HTTP only. If you put an HTTPS gateway
+in front of it, enter the gateway's `https://` URL instead.
 
 ### Install and configure Splunk AI Toolkit
 
