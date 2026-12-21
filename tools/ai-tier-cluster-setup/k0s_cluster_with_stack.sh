@@ -5131,7 +5131,9 @@ _install_nvidia_on_node() {
         # GPUs (L40S etc.) that an older pinned branch does not. The
         # -server fallbacks are the datacenter-flavour metapackages in Ubuntu's
         # own archive, used when the NVIDIA repo is unreachable.
-        if apt_get install -y cuda-drivers; then
+        if [ \"\${REQUESTED_ACCEL}\" = 'RTX_PRO_6000_BLACKWELL' ]; then
+          apt_get install -y nvidia-open-580
+        elif apt_get install -y cuda-drivers; then
           echo '✓ Installed cuda-drivers meta-package'
         elif apt_get install -y nvidia-driver-580-server; then
           echo '✓ Installed nvidia-driver-580-server (ubuntu archive fallback)'
