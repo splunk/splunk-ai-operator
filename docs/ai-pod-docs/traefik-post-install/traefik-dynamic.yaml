@@ -1,0 +1,110 @@
+# Customer example: the __...__ values are template placeholders.
+tls:
+  certificates:
+    - certFile: /etc/traefik/public-tls/tls.crt
+      keyFile: /etc/traefik/public-tls/tls.key
+    - certFile: /etc/traefik/private-tls/tls.crt
+      keyFile: /etc/traefik/private-tls/tls.key
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: true
+http:
+  routers:
+    saia:
+      entryPoints: [websecure]
+      rule: 'Host(`__SAIA_PUBLIC_HOST__`) && (Path(`/health`) || PathRegexp(`^/([^/]+/)?saia-api(-v2)?/`))'
+      tls: {}
+      middlewares: [saia-backend-host]
+      service: openshift-http
+    slim:
+      entryPoints: [websecure]
+      rule: 'Host(`__SLIM_PUBLIC_HOST__`) && (Path(`/health`) || PathPrefix(`/tenant/slim-api/v1alpha1/`))'
+      tls: {}
+      middlewares: [slim-cors, slim-backend-host]
+      service: openshift-http
+    splunk-callback:
+      entryPoints: [splunkcallback]
+      rule: 'Host(`__CALLBACK_HOST__`) && Method(`GET`) && (Path(`/services/authorization/tokens-keys`) || Path(`/services/authentication/current-context`))'
+      tls: {}
+      service: splunk-management
+    byollm-inference:
+      entryPoints: [websecure]
+      rule: 'Host(`__MODEL_PUBLIC_HOST__`) && Method(`POST`) && Path(`/v1/chat/completions`)'
+      tls: {}
+      service: model-provider
+    oidc-token:
+      entryPoints: [websecure]
+      rule: 'Host(`__OIDC_PUBLIC_HOST__`) && Method(`POST`) && Path(`/realms/__OIDC_REALM__/protocol/openid-connect/token`)'
+      tls: {}
+      middlewares: [oidc-forwarded-identity]
+      service: oidc-provider
+    oidc-introspection:
+      entryPoints: [oidcprivate]
+      rule: 'Host(`__INTROSPECTION_HOST__`) && Method(`POST`) && Path(`/realms/__OIDC_REALM__/protocol/openid-connect/token/introspect`)'
+      tls: {}
+      middlewares: [oidc-forwarded-identity]
+      service: oidc-provider
+  middlewares:
+    saia-backend-host:
+      headers:
+        customRequestHeaders:
+          Host: "__SAIA_INTERNAL_ROUTE_HOST__"
+    slim-backend-host:
+      headers:
+        customRequestHeaders:
+          Host: "__SLIM_INTERNAL_ROUTE_HOST__"
+    slim-cors:
+      headers:
+        customResponseHeaders:
+          Access-Control-Allow-Origin: ''
+        accessControlAllowOriginList: ["__SPLUNK_WEB_ORIGIN__"]
+        accessControlAllowCredentials: true
+        accessControlAllowMethods: [GET, POST, OPTIONS]
+        accessControlAllowHeaders: [Authorization, Content-Type, request_id, X-Request-ID, X-Requested-With, Splunk-Client, X-Stack-URL]
+        addVaryHeader: true
+    oidc-forwarded-identity:
+      headers:
+        customResponseHeaders:
+          Cache-Control: no-store
+        customRequestHeaders:
+          Forwarded: ''
+          X-Forwarded-Host: "__OIDC_PUBLIC_HOST__"
+          X-Forwarded-Port: '443'
+          X-Forwarded-Proto: https
+          X-Forwarded-Prefix: ''
+  services:
+    openshift-http:
+      loadBalancer:
+        passHostHeader: true
+        responseForwarding: {flushInterval: -1ms}
+        servers: [{url: "http://__INTERNAL_ROUTER_HOST__:80"}]
+    splunk-management:
+      loadBalancer:
+        passHostHeader: false
+        serversTransport: splunk-tls
+        servers: [{url: "https://__SPLUNK_UPSTREAM_HOST__:8089"}]
+    model-provider:
+      loadBalancer:
+        passHostHeader: false
+        serversTransport: model-tls
+        responseForwarding: {flushInterval: -1ms}
+        servers: [{url: "https://__MODEL_UPSTREAM_HOST__:__MODEL_UPSTREAM_PORT__"}]
+    oidc-provider:
+      loadBalancer:
+        passHostHeader: false
+        serversTransport: oidc-tls
+        servers: [{url: "https://__OIDC_UPSTREAM_HOST__:__OIDC_UPSTREAM_PORT__"}]
+  serversTransports:
+    splunk-tls:
+      serverName: "__SPLUNK_UPSTREAM_HOST__"
+      rootCAs: [/etc/traefik/upstream-cas/splunk-ca.pem]
+      insecureSkipVerify: false
+    model-tls:
+      serverName: "__MODEL_UPSTREAM_HOST__"
+      rootCAs: [/etc/traefik/upstream-cas/model-ca.pem]
+      insecureSkipVerify: false
+    oidc-tls:
+      serverName: "__OIDC_UPSTREAM_HOST__"
+      rootCAs: [/etc/traefik/upstream-cas/oidc-ca.pem]
+      insecureSkipVerify: false

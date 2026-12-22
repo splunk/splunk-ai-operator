@@ -1120,6 +1120,9 @@ Set `openshift.routes.<feature>.enabled: false` to keep that feature internal.
 For the on-prem customer-managed FIPS gateway requirements and the distinction
 between gateway TLS and the HTTP Route backends, see the
 [customer-managed FIPS ingress reference](../splunk-ai-operator-docs/customer-managed-fips-ingress-requirements.md).
+For the commands and YAML to add Traefik after installation, including the
+private Splunk callback and BYOLLM routes, see the
+[post-install Traefik example](traefik-post-install/README.md).
 For certificate ownership, validation, and rotation expectations, see the
 [customer-managed ingress certificate requirements](../splunk-ai-operator-docs/customer-managed-ingress-certificate-requirements.md).
 

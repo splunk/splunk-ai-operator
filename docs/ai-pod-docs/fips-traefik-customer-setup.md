@@ -7,6 +7,12 @@ OpenShift Routes. SAIA and Slim send callbacks to a private Traefik listener;
 Traefik connects to the Splunk management endpoint over certificate-verified
 HTTPS on port 8089.
 
+For copyable OpenShift commands and YAML that also cover BYOLLM inference,
+OIDC token issuance, and private token introspection, see the
+[post-install Traefik example](traefik-post-install/README.md). It uses a
+private HTTPS callback and the Traefik file provider. Choose one gateway
+configuration; do not deploy both examples for the same hostnames.
+
 ```mermaid
 flowchart LR
   C[Browser or Splunk client] -->|HTTPS; passthrough Route| O[OpenShift router]
