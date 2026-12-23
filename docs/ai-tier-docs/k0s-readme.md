@@ -1640,16 +1640,9 @@ To override the derived list, or to name the kernels explicitly (no SSH needed) 
 
 This produces `packages/nvidia-closure/` — a complete dnf repo (~500 MB, ~270 RPMs) holding the driver, DKMS, the gcc/make toolchain, the container toolkit, and `kernel-devel`/`kernel-headers` for every kernel covered. The same run then continues into the install.
 
-For RHEL 10.2 GPU targets (kernels tagged `el10_2`), the connected staging
-host includes `nvidia-driver-selinux` and its RPM dependencies when
-`nvidia-kmod-common` declares the conditional requirement. The staging host
-needs access to the NVIDIA EL10 repository and target-compatible RHEL 10.2
-repositories. Staging checks the RPM metadata and target kernel list, so it
-doesn't need a separate SSH probe or depend on the staging host's SELinux
-policy. The workers install from the local bundle without internet access;
-DNF still decides whether to install the companion package. SELinux settings
-are unchanged. Use `--driver-version` to rebuild with a qualified driver
-version instead of the latest available one.
+For RHEL 10.2 GPU workers, use NVIDIA EL10 and compatible RHEL 10.2 repositories
+on the connected staging host. If the driver requires `nvidia-driver-selinux`,
+staging bundles it and its dependencies for offline installation.
 
 The installer scp's the closure to each GPU node, installs with `dnf --disablerepo='*' --repofrompath=...` so the node never contacts `developer.download.nvidia.com`, and DKMS compiles the module against that node's running kernel.
 

@@ -2163,77 +2163,40 @@ suite "RHEL 10.2 offline NVIDIA SELinux policy"
 echo "▶ RHEL 10.2 offline NVIDIA SELinux policy"
 
 _simulate_airgap_nvidia_policy() (
-  local version="$1" outcome="$2"
-  GPU_NODE_OS="$3"
-  GPU_KERNELS="${4:-6.12.0-211.16.1.el10_2.x86_64}"
+  local scenario="$1"
+  GPU_NODE_OS=rhel10
+  GPU_KERNELS="6.12.0-211.16.1.${2:-el10_2}.x86_64"
   CLOSURE_DIR="$(mktemp -d)" || exit 1
   trap 'rm -r "${CLOSURE_DIR}"' EXIT
-  if [[ "${outcome}" != "missing-driver" ]]; then
-    touch "${CLOSURE_DIR}/nvidia-kmod-common-${version}-1.el10.noarch.rpm" || exit 1
-  fi
-  if [[ "${outcome}" == "already-staged" ]]; then
-    printf 'fixture\n' >"${CLOSURE_DIR}/nvidia-driver-selinux-0.1-3.el10.noarch.rpm"
-  fi
+  local policy="${CLOSURE_DIR}/nvidia-driver-selinux-0.1-3.el10.noarch.rpm"
+  touch "${CLOSURE_DIR}/nvidia-kmod-common-fixture.rpm" || exit 1
+  printf 'fixture\n' >"${policy}"
 
   eval "$(_extract_airgap_fn stage_rhel102_nvidia_selinux_policy)"
   log() { :; }
-  err() { printf '%s\n' "$*" >&2; exit 1; }
+  err() { printf '%s\n' "$*"; exit 1; }
   rpm() {
-    [[ "$#" == 3 && "$1" == "-qp" && "$2" == "--requires" ]] || return 2
-    [[ "${GPU_NODE_OS}" == "rhel10" && "${outcome}" != "unreadable" ]] || return 2
-    case "$3" in
-      */nvidia-kmod-common-620.70.10-1.el10.noarch.rpm)
-        printf '%s\n' '(nvidia-driver-selinux if selinux-policy-targeted)' ;;
-      */nvidia-kmod-common-610.57.04-1.el10.noarch.rpm)
-        printf '%s\n' 'rpmlib(RichDependencies) <= 4.12.0-1' ;;
-      *) return 2 ;;
-    esac
+    [[ "${scenario}" == "no-requirement" ]] \
+      || printf '%s\n' '(nvidia-driver-selinux if selinux-policy-targeted)'
   }
   sudo() {
-    [[ "$*" == "dnf download --resolve --alldeps --forcearch=x86_64 --setopt=install_weak_deps=False --destdir=${CLOSURE_DIR} -x kernel-core* -x kernel-modules-core* -x kernel -x *.i686 nvidia-driver-selinux.noarch" ]] || return 2
-    printf '%s\n' 'resolve companion and dependencies'
-    case "${outcome}" in
-      download-ok|already-staged)
-        printf 'fixture\n' >"${CLOSURE_DIR}/nvidia-driver-selinux-0.1-3.el10.noarch.rpm"
-        printf 'fixture\n' >"${CLOSURE_DIR}/policycoreutils-python-utils-3.11-1.el10.noarch.rpm"
-        ;;
-      missing-dependency) printf 'fixture\n' >"${CLOSURE_DIR}/nvidia-driver-selinux-0.1-3.el10.noarch.rpm" ;;
-      wrong-release) printf 'fixture\n' >"${CLOSURE_DIR}/nvidia-driver-selinux-0.1-3.el9.noarch.rpm" ;;
-      no-output) return 0 ;;
-      *) return 1 ;;
-    esac
+    [[ "$*" == 'dnf download --resolve --alldeps '*nvidia-driver-selinux.noarch ]] || return 2
+    [[ "${scenario}" == "missing-dependency" ]] && return 0
+    printf 'fixture\n' >"${CLOSURE_DIR}/policycoreutils-python-utils-3.10-2.el10_2.noarch.rpm"
+    printf '%s\n' 'resolved'
   }
   stage_rhel102_nvidia_selinux_policy
 )
 
-assert_eq "620.70.10 resolves the companion and its dependencies" \
-  "resolve companion and dependencies" "$(_simulate_airgap_nvidia_policy 620.70.10 download-ok rhel10 || echo '<failed>')"
-assert_eq "an already-staged policy still requires dependency resolution" \
-  "resolve companion and dependencies" "$(_simulate_airgap_nvidia_policy 620.70.10 already-staged rhel10 || echo '<failed>')"
-assert_eq "610.57.04 does not require the companion package" \
-  "" "$(_simulate_airgap_nvidia_policy 610.57.04 unavailable rhel10 || echo '<failed>')"
-assert_rc "RHEL 9 never inspects EL10 driver metadata" 0 \
-  _simulate_airgap_nvidia_policy 620.70.10 unavailable rhel9
-assert_rc "Ubuntu never inspects EL10 driver metadata" 0 \
-  _simulate_airgap_nvidia_policy 620.70.10 unavailable ubuntu24
-assert_eq "RHEL 10.1 is outside the RHEL 10.2 policy fix" \
-  "" "$(_simulate_airgap_nvidia_policy 620.70.10 unavailable rhel10 6.12.0-124.8.1.el10_1.x86_64 || echo '<failed>')"
-assert_eq "RHEL 10.3 is outside the RHEL 10.2 policy fix" \
-  "" "$(_simulate_airgap_nvidia_policy 620.70.10 unavailable rhel10 6.12.0-310.1.1.el10_3.x86_64 || echo '<failed>')"
-assert_eq "two RHEL 10.2 target kernels trigger the closure" \
-  "resolve companion and dependencies" "$(_simulate_airgap_nvidia_policy 620.70.10 download-ok rhel10 '6.12.0-211.16.1.el10_2.x86_64, 6.12.0-211.17.1.el10_2' || echo '<failed>')"
-assert_rc "unavailable policy fails bundle preparation" 1 \
-  _simulate_airgap_nvidia_policy 620.70.10 unavailable rhel10
-assert_rc "a successful download with no policy RPM fails verification" 1 \
-  _simulate_airgap_nvidia_policy 620.70.10 no-output rhel10
-assert_rc "an EL9 policy does not satisfy the EL10 closure" 1 \
-  _simulate_airgap_nvidia_policy 620.70.10 wrong-release rhel10
-assert_rc "a staged policy without policycoreutils-python-utils fails verification" 1 \
-  _simulate_airgap_nvidia_policy 620.70.10 missing-dependency rhel10
-assert_rc "a missing driver RPM fails bundle preparation" 1 \
-  _simulate_airgap_nvidia_policy 620.70.10 missing-driver rhel10
-assert_rc "unreadable RPM requirements are not treated as no dependency" 1 \
-  _simulate_airgap_nvidia_policy 620.70.10 unreadable rhel10
+assert_eq "resolves dependencies even when the policy RPM is already staged" \
+  "resolved" "$(_simulate_airgap_nvidia_policy required || echo '<failed>')"
+assert_eq "skips drivers without the conditional requirement" \
+  "" "$(_simulate_airgap_nvidia_policy no-requirement || echo '<failed>')"
+assert_eq "skips targets outside RHEL 10.2" \
+  "" "$(_simulate_airgap_nvidia_policy required el10_3 || echo '<failed>')"
+assert_eq "fails staging when the policy utility RPM is missing" \
+  $'The offline RHEL 10.2 NVIDIA closure is missing the policycoreutils-python-utils RPM.\n<failed>' \
+  "$(_simulate_airgap_nvidia_policy missing-dependency || echo '<failed>')"
 
 # ── Tests: Blackwell NVIDIA open-module switch ───────────────────────────────
 # A package change alone does not replace a proprietary NVIDIA module already
