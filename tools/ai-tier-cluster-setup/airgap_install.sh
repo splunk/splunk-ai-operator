@@ -45,6 +45,14 @@ GPU_HOSTS="${GPU_HOSTS:-}"            # comma-separated IPs to survey over SSH
 NODE_HOSTS="${NODE_HOSTS:-}"          # every node IP (controllers + workers)
 NODE_KERNELS="${NODE_KERNELS:-}"      # `uname -r` values to stage node packages for
 NVIDIA_DRIVER_VERSION="${NVIDIA_DRIVER_VERSION:-}"  # empty = latest in repo
+# NVIDIA kernel module for RPM closures: auto | open | proprietary. 'auto' picks
+# the open module for aiPlatform.defaultAcceleratorType RTX_PRO_6000_BLACKWELL
+# (Blackwell binds only the open module) and the proprietary one otherwise.
+NVIDIA_KMOD_FLAVOR="${NVIDIA_KMOD_FLAVOR:-auto}"
+# Open-module driver used when no --driver-version is given. NVIDIA's RHEL 10
+# repo resolves an unpinned open kmod to a newer branch than the 580 series the
+# Ubuntu path (nvidia-open-580) and RTX PRO 6000 qualification use.
+NVIDIA_OPEN_DRIVER_VERSION_DEFAULT="580.196.11"
 SKIP_NVIDIA_CLOSURE="${SKIP_NVIDIA_CLOSURE:-false}"
 
 OUTPUT_DIR="${OUTPUT_DIR:-./airgap-bundle}"
@@ -76,6 +84,7 @@ while [[ $# -gt 0 ]]; do
     --node-hosts)  NODE_HOSTS="$2"; shift 2 ;;
     --node-kernels) NODE_KERNELS="$2"; shift 2 ;;
     --driver-version) NVIDIA_DRIVER_VERSION="$2"; shift 2 ;;
+    --nvidia-kmod) NVIDIA_KMOD_FLAVOR="$2"; shift 2 ;;
     --skip-nvidia-closure) SKIP_NVIDIA_CLOSURE="true"; shift ;;
     -h|--help)
       cat <<'HELP'
@@ -164,6 +173,18 @@ OPTIONS
                         is newest in NVIDIA's repo at bundle time. Pin this for
                         reproducible rebuilds.
                         Env: NVIDIA_DRIVER_VERSION
+                        With the open kernel module and no value given, the
+                        driver is pinned to 580.196.11.
+
+  --nvidia-kmod FLAVOR  NVIDIA kernel module for an RPM (RHEL) closure:
+                        auto (default), open, proprietary.
+                        'auto' uses the open module (kmod-nvidia-open-dkms) when
+                        aiPlatform.defaultAcceleratorType is
+                        RTX_PRO_6000_BLACKWELL, and the proprietary module
+                        (kmod-nvidia-latest-dkms) otherwise. Blackwell GPUs
+                        work only with the open module, so 'proprietary' is
+                        rejected for them.
+                        Env: NVIDIA_KMOD_FLAVOR
 
   --skip-nvidia-closure Skip building the offline NVIDIA driver RPM closure.
                         Use only when GPU nodes already have drivers installed.
@@ -459,6 +480,14 @@ else
   CLOSURE_PKG_FORMAT="rpm"
 fi
 
+case "${NVIDIA_KMOD_FLAVOR}" in
+  auto|open|proprietary) ;;
+  *)
+    echo "ERROR: --nvidia-kmod must be auto, open or proprietary (got '${NVIDIA_KMOD_FLAVOR}')." >&2
+    exit 1
+    ;;
+esac
+
 # ── Closure preflight ─────────────────────────────────────────────────────────
 # Validated up front, before the ~15 minutes of image pulls and chart downloads
 # below: a missing kernel list or a macOS build host is a certain failure, and
@@ -546,35 +575,40 @@ require_cmd() {
 }
 
 _rhel9_nvidia_driver_rpm_visible() {
+  local pkg="${NVIDIA_KMOD_PKG:-kmod-nvidia-latest-dkms}"
   sudo dnf -q repoquery --available --qf '%{name}' \
-    kmod-nvidia-latest-dkms 2>/dev/null \
-    | grep -qx 'kmod-nvidia-latest-dkms'
+    "${pkg}" 2>/dev/null \
+    | grep -qx "${pkg}"
 }
 
 ensure_rhel9_nvidia_driver_stream() {
   # RHEL 9 still uses DNF modularity for NVIDIA drivers. NVIDIA currently marks
   # open-dkms as the default stream, which modular-filters the proprietary
   # kmod-nvidia-latest-dkms RPM requested by the established L40S air-gap flow.
-  # RHEL 10 publishes both variants as ordinary RPMs, while Ubuntu uses apt, so
-  # selecting a stream anywhere except RHEL 9 would either be unnecessary or
-  # break an otherwise independent package path.
+  # The open module (kmod-nvidia-open-dkms, Blackwell) lives in the open-dkms
+  # stream. RHEL 10 publishes both variants as ordinary RPMs, while Ubuntu uses
+  # apt, so selecting a stream anywhere except RHEL 9 would either be
+  # unnecessary or break an otherwise independent package path.
   [[ "${GPU_NODE_OS}" == "rhel9" ]] || return 0
 
-  # Preserve a caller-selected latest-dkms stream and avoid needless writes to
+  local pkg="${NVIDIA_KMOD_PKG:-kmod-nvidia-latest-dkms}" stream="latest-dkms"
+  [[ "${pkg}" == "kmod-nvidia-open-dkms" ]] && stream="open-dkms"
+
+  # Preserve a caller-selected compatible stream and avoid needless writes to
   # the build host when the desired package is already visible.
   if _rhel9_nvidia_driver_rpm_visible; then
-    log "RHEL 9 NVIDIA latest-dkms module stream already selected."
+    log "RHEL 9 NVIDIA ${stream} module stream already selected."
     return 0
   fi
 
-  log "Selecting RHEL 9 NVIDIA module stream: nvidia-driver:latest-dkms"
+  log "Selecting RHEL 9 NVIDIA module stream: nvidia-driver:${stream}"
   sudo dnf -y module reset nvidia-driver >/dev/null \
     || err "Could not reset the RHEL 9 nvidia-driver module before building the air-gap closure."
-  sudo dnf -y module enable nvidia-driver:latest-dkms >/dev/null \
-    || err "Could not enable the RHEL 9 nvidia-driver:latest-dkms module stream."
+  sudo dnf -y module enable "nvidia-driver:${stream}" >/dev/null \
+    || err "Could not enable the RHEL 9 nvidia-driver:${stream} module stream."
 
   _rhel9_nvidia_driver_rpm_visible \
-    || err "The RHEL 9 latest-dkms stream was enabled, but kmod-nvidia-latest-dkms is still unavailable."
+    || err "The RHEL 9 ${stream} stream was enabled, but ${pkg} is still unavailable."
 }
 
 sha256() {
@@ -652,6 +686,7 @@ if [[ "${SKIP_NVIDIA_CLOSURE}" == "true" ]]; then
   log "  nvidia closure        : SKIPPED (drivers must be pre-installed on GPU nodes)"
 else
   log "  nvidia driver         : ${NVIDIA_DRIVER_VERSION:-latest available}"
+  log "  nvidia kernel module  : ${NVIDIA_KMOD_FLAVOR}"
   log "  gpu kernels           : ${GPU_KERNELS:-<to be surveyed from --gpu-hosts>}"
 fi
 log ""
@@ -722,6 +757,63 @@ bundle_profile() {
 
 # bundle_model_config: the model artifact configuration fullfeature loads for the
 # configured accelerator, chosen exactly as k0s_cluster_with_stack.sh chooses it.
+# config_accelerator: aiPlatform.defaultAcceleratorType from the cluster config,
+# lowercased; empty when there is no config or the key is unset. Falls back to
+# the yq staged in step 2 because this host need not have yq on PATH.
+config_accelerator() {
+  [[ -n "${CONFIG_FILE:-}" ]] || return 0
+  local yq_bin accel
+  yq_bin="$(command -v yq 2>/dev/null || true)"
+  if [[ -z "${yq_bin}" && -x "${STAGE_DIR:-}/binaries/yq" ]]; then
+    yq_bin="${STAGE_DIR}/binaries/yq"
+  fi
+  [[ -n "${yq_bin}" ]] \
+    || err "yq is needed to read aiPlatform.defaultAcceleratorType from ${CONFIG_FILE}."
+  accel="$("${yq_bin}" eval '.aiPlatform.defaultAcceleratorType // ""' "${CONFIG_FILE}" 2>/dev/null)" \
+    || err "Could not read aiPlatform.defaultAcceleratorType from ${CONFIG_FILE}."
+  [[ "${accel}" == "null" ]] && accel=""
+  printf '%s' "${accel}" | tr '[:upper:]' '[:lower:]'
+}
+
+# resolve_nvidia_kmod_flavor: settles NVIDIA_KMOD_FLAVOR (auto -> open|proprietary)
+# and sets NVIDIA_KMOD_PKG for an RPM closure. Blackwell (RTX PRO 6000) binds
+# only the open kernel module: the proprietary kmod loads, but nvidia-smi then
+# reports "No devices were found". The open module is pinned to the 580 series
+# unless --driver-version says otherwise.
+resolve_nvidia_kmod_flavor() {
+  local accel
+  accel="$(config_accelerator)" || exit 1
+
+  if [[ "${NVIDIA_KMOD_FLAVOR}" == "auto" ]]; then
+    if [[ "${accel}" == "rtx_pro_6000_blackwell" ]]; then
+      NVIDIA_KMOD_FLAVOR="open"
+    else
+      NVIDIA_KMOD_FLAVOR="proprietary"
+    fi
+  elif [[ "${NVIDIA_KMOD_FLAVOR}" == "proprietary" && "${accel}" == "rtx_pro_6000_blackwell" ]]; then
+    err "--nvidia-kmod proprietary cannot drive RTX PRO 6000 Blackwell GPUs; they need the open kernel module. Use --nvidia-kmod open (or auto)."
+  fi
+
+  case "${NVIDIA_KMOD_FLAVOR}" in
+    open)
+      NVIDIA_KMOD_PKG="kmod-nvidia-open-dkms"
+      if [[ -z "${NVIDIA_DRIVER_VERSION}" ]]; then
+        NVIDIA_DRIVER_VERSION="${NVIDIA_OPEN_DRIVER_VERSION_DEFAULT}"
+        log "NVIDIA open kernel module: pinning driver ${NVIDIA_DRIVER_VERSION} (override with --driver-version)."
+      elif [[ "${NVIDIA_DRIVER_VERSION}" != 580.* ]]; then
+        warn "NVIDIA open kernel module driver ${NVIDIA_DRIVER_VERSION} is outside the qualified 580 series."
+      fi
+      ;;
+    proprietary)
+      NVIDIA_KMOD_PKG="kmod-nvidia-latest-dkms"
+      ;;
+    *)
+      err "Unsupported NVIDIA kernel module flavor '${NVIDIA_KMOD_FLAVOR}'."
+      ;;
+  esac
+  log "NVIDIA kernel module : ${NVIDIA_KMOD_FLAVOR} (${NVIDIA_KMOD_PKG})"
+}
+
 bundle_model_config() {
   local accel=""
   [[ -n "${CONFIG_FILE:-}" ]] && accel="$(yq eval '.aiPlatform.defaultAcceleratorType // ""' "${CONFIG_FILE}" 2>/dev/null || echo "")"
@@ -1201,6 +1293,9 @@ else
   # CRB provides a few EPEL build deps on RHEL. Best-effort (absent on AL2023).
   sudo dnf config-manager --set-enabled crb >/dev/null 2>&1 || true
 
+  # Open (Blackwell) or proprietary kernel module, from the accelerator type.
+  resolve_nvidia_kmod_flavor
+
   # RHEL 9 hides this RPM behind a non-default DNF module stream. Select it
   # before resolving the closure; this is a no-op for RHEL 10 and cannot run on
   # the separate Ubuntu apt path.
@@ -1212,7 +1307,7 @@ else
   _drv_suffix=""
   [[ -n "${NVIDIA_DRIVER_VERSION}" ]] && _drv_suffix="-3:${NVIDIA_DRIVER_VERSION}"
   NVIDIA_PKGS=(
-    "kmod-nvidia-latest-dkms${_drv_suffix}"
+    "${NVIDIA_KMOD_PKG}${_drv_suffix}"
     "nvidia-driver-cuda${_drv_suffix}"
     "nvidia-driver-cuda-libs${_drv_suffix}"
     "nvidia-kmod-common${_drv_suffix}"
@@ -1283,7 +1378,7 @@ else
       and enable the matching EUS repo if the node runs an EUS kernel.
     - --driver-version '${NVIDIA_DRIVER_VERSION}' does not exist in the CUDA repo.
       List valid versions with:
-        dnf list available kmod-nvidia-latest-dkms --showduplicates"
+        dnf list available ${NVIDIA_KMOD_PKG} --showduplicates"
   fi
 
   # kernel-devel-matched, fetched separately and WITHOUT --resolve.
@@ -1403,6 +1498,8 @@ else
   # correctness traps offline, so verify rather than assume.
   _rpm_count="$(find "${CLOSURE_DIR}" -name '*.rpm' -type f | wc -l | tr -d ' ')"
   [[ "${_rpm_count}" -gt 0 ]] || err "Closure resolution produced no RPMs — nothing to bundle."
+  compgen -G "${CLOSURE_DIR}/${NVIDIA_KMOD_PKG}-*.rpm" >/dev/null 2>&1 \
+    || err "${NVIDIA_KMOD_PKG} is missing from the closure — the GPU nodes would get no NVIDIA kernel module."
   log "Closure resolved: ${_rpm_count} RPMs"
 
   for _k in "${_kernels[@]}"; do
@@ -1427,7 +1524,8 @@ else
     echo "gpu_node_os=${GPU_NODE_OS}"
     echo "target_kernels=${GPU_KERNELS}"
     echo "driver_version_requested=${NVIDIA_DRIVER_VERSION:-latest}"
-    echo "driver_version_resolved=$(basename "$(compgen -G "${CLOSURE_DIR}/kmod-nvidia-latest-dkms-*.rpm" | head -1)" 2>/dev/null || echo unknown)"
+    echo "nvidia_kmod_flavor=${NVIDIA_KMOD_FLAVOR}"
+    echo "driver_version_resolved=$(basename "$(compgen -G "${CLOSURE_DIR}/${NVIDIA_KMOD_PKG}-*.rpm" | head -1)" 2>/dev/null || echo unknown)"
     echo "rpm_count=${_rpm_count}"
     echo "size=$(du -sh "${CLOSURE_DIR}" | cut -f1)"
     echo ""
@@ -1437,6 +1535,8 @@ else
 
   echo "${GPU_KERNELS}" > "${CLOSURE_DIR}/.target-kernels"
   echo "rpm" > "${CLOSURE_DIR}/.pkg-format"
+  # The installer installs, and verifies, the kernel module named here.
+  echo "${NVIDIA_KMOD_FLAVOR}" > "${CLOSURE_DIR}/.kmod-flavor"
   log "NVIDIA closure ready: ${CLOSURE_DIR} ($(du -sh "${CLOSURE_DIR}" | cut -f1), ${_rpm_count} RPMs)"
 fi
 
@@ -1742,6 +1842,7 @@ gpu_node_os=${GPU_NODE_OS}
 epel_major=${EPEL_MAJOR}
 nvidia_closure_kernels=${GPU_KERNELS}
 nvidia_driver_version=${NVIDIA_DRIVER_VERSION:-latest}
+nvidia_kmod_flavor=${NVIDIA_KMOD_FLAVOR}
 bundle_timestamp=${BUNDLE_TIMESTAMP}
 VEOF
 

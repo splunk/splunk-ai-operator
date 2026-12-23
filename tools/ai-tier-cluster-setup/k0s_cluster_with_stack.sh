@@ -2172,6 +2172,13 @@ preflight_checks() {
 }
 
 # ====== SSH HELPER ======
+# Keepalive for installer -> node SSH. Without it a connection that drops
+# silently (no FIN/RST) leaves ssh waiting for the kernel's TCP retransmit
+# timeout (~15 min) or forever, so one lost session stalled a whole phase until
+# its outer timeout even though the node work had finished. With the defaults a
+# dead session ends after ~2 minutes (15 s x 8) and the step fails normally.
+# Override with SSH_SERVER_ALIVE_INTERVAL / SSH_SERVER_ALIVE_COUNT_MAX.
+
 ssh_exec() {
   local host="$1"
   shift
@@ -2180,10 +2187,14 @@ ssh_exec() {
   if [[ -n "${SSH_KEY_PATH}" ]]; then
     ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
         -o ConnectTimeout=10 -o BatchMode=yes \
+        -o ServerAliveInterval="${SSH_SERVER_ALIVE_INTERVAL:-15}" \
+        -o ServerAliveCountMax="${SSH_SERVER_ALIVE_COUNT_MAX:-8}" \
         -i "${SSH_KEY_PATH}" "${SSH_USER}@${host}" "${cmd}"
   else
     ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
         -o ConnectTimeout=10 -o BatchMode=yes \
+        -o ServerAliveInterval="${SSH_SERVER_ALIVE_INTERVAL:-15}" \
+        -o ServerAliveCountMax="${SSH_SERVER_ALIVE_COUNT_MAX:-8}" \
         "${SSH_USER}@${host}" "${cmd}"
   fi
 }
@@ -2194,9 +2205,15 @@ scp_file() {
   local dest="$3"
 
   if [[ -n "${SSH_KEY_PATH}" ]]; then
-    scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "${SSH_KEY_PATH}" "${file}" "${SSH_USER}@${host}:${dest}"
+    scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        -o ServerAliveInterval="${SSH_SERVER_ALIVE_INTERVAL:-15}" \
+        -o ServerAliveCountMax="${SSH_SERVER_ALIVE_COUNT_MAX:-8}" \
+        -i "${SSH_KEY_PATH}" "${file}" "${SSH_USER}@${host}:${dest}"
   else
-    scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "${file}" "${SSH_USER}@${host}:${dest}"
+    scp -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        -o ServerAliveInterval="${SSH_SERVER_ALIVE_INTERVAL:-15}" \
+        -o ServerAliveCountMax="${SSH_SERVER_ALIVE_COUNT_MAX:-8}" \
+        "${file}" "${SSH_USER}@${host}:${dest}"
   fi
 }
 
@@ -3120,6 +3137,8 @@ prepare_nodes_for_k0s() {
 
     local _prep_rc=0
     ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+      -o ServerAliveInterval="${SSH_SERVER_ALIVE_INTERVAL:-15}" \
+      -o ServerAliveCountMax="${SSH_SERVER_ALIVE_COUNT_MAX:-8}" \
       ${SSH_KEY_PATH:+-i "${SSH_KEY_PATH}"} "${SSH_USER}@${node_ip}" \
       bash -s <<'REMOTE_SCRIPT' || _prep_rc=$?
       # Disable host firewalls if active (they block k0s ports: 6443, 10250,
@@ -4738,7 +4757,46 @@ _install_nvidia_from_closure() {
     return 1
   fi
 
-  echo "Installing NVIDIA driver on ${gpu_ip} from offline repo (kernel ${node_krel})..."
+  # RPM closures carry one NVIDIA kernel module: open (kmod-nvidia-open-dkms) or
+  # proprietary (kmod-nvidia-latest-dkms), recorded by the builder. A closure
+  # from an older bundle has no marker; read it from the staged RPMs instead.
+  # Blackwell binds only the open module, so a proprietary closure is rejected
+  # here rather than after a driver install that would show no GPUs.
+  local kmod_flavor="" kmod_pkg=""
+  if [[ "${pkg_format}" == "rpm" ]]; then
+    kmod_flavor="$(cat "${closure}/.kmod-flavor" 2>/dev/null | tr -d '[:space:]')"
+    if [[ -z "${kmod_flavor}" ]]; then
+      if compgen -G "${closure}/kmod-nvidia-open-dkms-*.rpm" >/dev/null 2>&1; then
+        kmod_flavor="open"
+      else
+        kmod_flavor="proprietary"
+      fi
+    fi
+    case "${kmod_flavor}" in
+      open)        kmod_pkg="kmod-nvidia-open-dkms" ;;
+      proprietary) kmod_pkg="kmod-nvidia-latest-dkms" ;;
+      *)
+        echo "ERROR: ${closure}/.kmod-flavor is '${kmod_flavor}'; expected open or proprietary." >&2
+        return 1
+        ;;
+    esac
+    local _accel_lc
+    _accel_lc="$(printf '%s' "${DEFAULT_ACCELERATOR:-}" | tr '[:upper:]' '[:lower:]')"
+    if [[ "${kmod_flavor}" != "open" && ( "${_accel_lc}" == *blackwell* || "${_accel_lc}" == rtx_pro_6000* ) ]]; then
+      echo "ERROR: the offline NVIDIA repo carries the proprietary kernel module, but" >&2
+      echo "  ${DEFAULT_ACCELERATOR} GPUs work only with the NVIDIA open kernel module." >&2
+      echo "  Re-stage the closure; with this config it selects the open module:" >&2
+      echo "    ./airgap_install.sh --config <your-config>.yaml" >&2
+      return 1
+    fi
+    if ! compgen -G "${closure}/${kmod_pkg}-*.rpm" >/dev/null 2>&1; then
+      echo "ERROR: the offline NVIDIA repo has no ${kmod_pkg} RPM (kernel module: ${kmod_flavor})." >&2
+      echo "  Re-run ./airgap_install.sh to rebuild the closure." >&2
+      return 1
+    fi
+  fi
+
+  echo "Installing NVIDIA driver on ${gpu_ip} from offline repo (kernel ${node_krel}${kmod_pkg:+, ${kmod_pkg}})..."
 
   # Stage the closure as a tarball: one scp of ~500 MB beats several hundred
   # round-trips, and scp has no recursive-with-progress equivalent worth using here.
@@ -4761,6 +4819,8 @@ _install_nvidia_from_closure() {
   ssh_exec "${gpu_ip}" "
     set -euo pipefail
     PKGFMT='${pkg_format}'
+    KMOD_FLAVOR='${kmod_flavor}'
+    KMOD_PKG='${kmod_pkg}'
     PKGDIR=/opt/airgap-nvidia
     sudo rm -rf \"\${PKGDIR}\"
     sudo mkdir -p \"\${PKGDIR}\"
@@ -4838,7 +4898,7 @@ _install_nvidia_from_closure() {
         --repofrompath=\"airgap-nvidia,\${PKGDIR}\" \\
         --setopt=airgap-nvidia.gpgcheck=0 \\
         --setopt=install_weak_deps=False \\
-        kmod-nvidia-latest-dkms nvidia-driver-cuda nvidia-driver-cuda-libs \\
+        \"\${KMOD_PKG}\" nvidia-driver-cuda nvidia-driver-cuda-libs \\
         nvidia-kmod-common nvidia-modprobe nvidia-persistenced \\
         nvidia-container-toolkit \\
         dkms gcc make elfutils-libelf-devel \\
@@ -4887,6 +4947,18 @@ _install_nvidia_from_closure() {
       echo 'Diagnose with: sudo dmesg | grep -i nvidia | tail -30' >&2
       exit 1
     }
+
+    # An installed package does not prove which module the kernel loaded; the
+    # running module's banner does. Blackwell needs the open one.
+    if [ \"\${KMOD_FLAVOR}\" = 'open' ]; then
+      if ! grep -q 'Open Kernel Module' /proc/driver/nvidia/version 2>/dev/null; then
+        echo 'ERROR: the loaded NVIDIA module is not the open kernel module.' >&2
+        echo \"  /proc/driver/nvidia/version: \$(head -1 /proc/driver/nvidia/version 2>/dev/null || echo unavailable)\" >&2
+        echo '  Diagnose with: sudo dmesg | grep -i nvidia | tail -30' >&2
+        exit 1
+      fi
+      echo \"✓ NVIDIA open kernel module loaded: \$(head -1 /proc/driver/nvidia/version)\"
+    fi
   " || {
     echo "❌ Offline NVIDIA driver install failed on ${gpu_ip}" >&2
     return 1
