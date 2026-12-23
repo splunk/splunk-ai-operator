@@ -571,6 +571,59 @@ ensure_rhel9_nvidia_driver_stream() {
     || err "The RHEL 9 latest-dkms stream was enabled, but kmod-nvidia-latest-dkms is still unavailable."
 }
 
+stage_rhel102_nvidia_selinux_policy() {
+  [[ "${GPU_NODE_OS}" == "rhel10" ]] || return 0
+
+  # The builder's OS minor can differ from the workers'. Use the existing
+  # target kernel inventory (SSH survey or --gpu-kernels) to scope this fix.
+  local target_kernel
+  local -a target_kernels
+  IFS=',' read -ra target_kernels <<< "${GPU_KERNELS}"
+  [[ -n "${GPU_KERNELS}" ]] || return 0
+  for target_kernel in "${target_kernels[@]}"; do
+    [[ "${target_kernel}" =~ ^[[:space:]]*[0-9][0-9A-Za-z._+-]*\.el10_2(\.x86_64)?[[:space:]]*$ ]] || return 0
+  done
+
+  # DNF resolves against the build host, but the rich dependency is evaluated
+  # again on each GPU worker. Inspect the actual RPM, not the driver's version
+  # or the build host's SELinux state. This also works without worker SSH.
+  local rpm_file requirements common_found=false needs_policy=false
+  for rpm_file in "${CLOSURE_DIR}"/nvidia-kmod-common-*.rpm; do
+    [[ -f "${rpm_file}" ]] || continue
+    common_found=true
+    requirements="$(rpm -qp --requires "${rpm_file}")" \
+      || err "Cannot read NVIDIA RPM requirements from ${rpm_file}."
+    if grep -Fxq '(nvidia-driver-selinux if selinux-policy-targeted)' <<< "${requirements}"; then
+      needs_policy=true
+    fi
+  done
+  [[ "${common_found}" == "true" ]] || err "The RHEL 10 NVIDIA closure has no nvidia-kmod-common RPM."
+  [[ "${needs_policy}" == "true" ]] || return 0
+
+  # Resolve on the connected builder, even if the companion was downloaded
+  # earlier: an RPM in the closure does not prove its dependencies are present.
+  # --alldeps includes packages already installed on the builder. Run before
+  # the main closure's target glibc/OpenSSL substitutions.
+  log "Staging nvidia-driver-selinux and its dependencies for offline RHEL 10.2 GPU workers..."
+  sudo dnf download --resolve --alldeps --forcearch=x86_64 \
+    --setopt=install_weak_deps=False \
+    --destdir="${CLOSURE_DIR}" -x 'kernel-core*' -x 'kernel-modules-core*' -x 'kernel' -x '*.i686' \
+    nvidia-driver-selinux.noarch \
+    || err "Could not resolve the NVIDIA SELinux policy dependencies; check the configured NVIDIA and RHEL 10.2 repositories."
+
+  local package found
+  for package in nvidia-driver-selinux policycoreutils-python-utils; do
+    found=false
+    for rpm_file in "${CLOSURE_DIR}"/"${package}"-*.el10*.noarch.rpm; do
+      if [[ -s "${rpm_file}" ]]; then
+        found=true
+        break
+      fi
+    done
+    [[ "${found}" == "true" ]] || err "The offline RHEL 10.2 NVIDIA closure is missing the ${package} RPM."
+  done
+}
+
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "$1" | awk '{print $1}'
@@ -1208,6 +1261,8 @@ else
       List valid versions with:
         dnf list available kmod-nvidia-latest-dkms --showduplicates"
   fi
+
+  stage_rhel102_nvidia_selinux_policy
 
   # kernel-devel-matched, fetched separately and WITHOUT --resolve.
   #
