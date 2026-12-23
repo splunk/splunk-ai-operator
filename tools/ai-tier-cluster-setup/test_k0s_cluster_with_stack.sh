@@ -2157,6 +2157,47 @@ _ab_has "ssh_exec keepalive count is overridable" "${_a}" "ServerAliveCountMax=3
 assert_eq "the node-prep SSH session also sends keepalives" "1" \
   "$(grep -B1 -A4 'local _prep_rc=0' "${SCRIPT}" | grep -c 'ServerAliveInterval' | tr -d '[:space:]')"
 
+# ── Tests: RHEL 10.2 offline NVIDIA SELinux policy ────────────────────────────
+
+suite "RHEL 10.2 offline NVIDIA SELinux policy"
+echo "▶ RHEL 10.2 offline NVIDIA SELinux policy"
+
+_simulate_airgap_nvidia_policy() (
+  local scenario="$1"
+  GPU_NODE_OS=rhel10
+  GPU_KERNELS="6.12.0-211.16.1.${2:-el10_2}.x86_64"
+  CLOSURE_DIR="$(mktemp -d)" || exit 1
+  trap 'rm -r "${CLOSURE_DIR}"' EXIT
+  local policy="${CLOSURE_DIR}/nvidia-driver-selinux-0.1-3.el10.noarch.rpm"
+  touch "${CLOSURE_DIR}/nvidia-kmod-common-fixture.rpm" || exit 1
+  printf 'fixture\n' >"${policy}"
+
+  eval "$(_extract_airgap_fn stage_rhel102_nvidia_selinux_policy)"
+  log() { :; }
+  err() { printf '%s\n' "$*"; exit 1; }
+  rpm() {
+    [[ "${scenario}" == "no-requirement" ]] \
+      || printf '%s\n' '(nvidia-driver-selinux if selinux-policy-targeted)'
+  }
+  sudo() {
+    [[ "$*" == 'dnf download --resolve --alldeps '*nvidia-driver-selinux.noarch ]] || return 2
+    [[ "${scenario}" == "missing-dependency" ]] && return 0
+    printf 'fixture\n' >"${CLOSURE_DIR}/policycoreutils-python-utils-3.10-2.el10_2.noarch.rpm"
+    printf '%s\n' 'resolved'
+  }
+  stage_rhel102_nvidia_selinux_policy
+)
+
+assert_eq "resolves dependencies even when the policy RPM is already staged" \
+  "resolved" "$(_simulate_airgap_nvidia_policy required || echo '<failed>')"
+assert_eq "skips drivers without the conditional requirement" \
+  "" "$(_simulate_airgap_nvidia_policy no-requirement || echo '<failed>')"
+assert_eq "skips targets outside RHEL 10.2" \
+  "" "$(_simulate_airgap_nvidia_policy required el10_3 || echo '<failed>')"
+assert_eq "fails staging when the policy utility RPM is missing" \
+  $'The offline RHEL 10.2 NVIDIA closure is missing the policycoreutils-python-utils RPM.\n<failed>' \
+  "$(_simulate_airgap_nvidia_policy missing-dependency || echo '<failed>')"
+
 # ── Tests: Blackwell NVIDIA open-module switch ───────────────────────────────
 # A package change alone does not replace a proprietary NVIDIA module already
 # loaded in the running kernel. Verify the installer selects the RHEL 9 open

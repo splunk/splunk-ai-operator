@@ -1640,6 +1640,10 @@ To override the derived list, or to name the kernels explicitly (no SSH needed) 
 
 This produces `packages/nvidia-closure/` — a complete dnf repo (~500 MB, ~270 RPMs) holding the driver, DKMS, the gcc/make toolchain, the container toolkit, and `kernel-devel`/`kernel-headers` for every kernel covered. The same run then continues into the install.
 
+For RHEL 10.2 GPU workers, use NVIDIA EL10 and compatible RHEL 10.2 repositories
+on the connected staging host. If the driver requires `nvidia-driver-selinux`,
+staging bundles it and its dependencies for offline installation.
+
 The installer scp's the closure to each GPU node, installs with `dnf --disablerepo='*' --repofrompath=...` so the node never contacts `developer.download.nvidia.com`, and DKMS compiles the module against that node's running kernel.
 
 **For RHEL 9.8 GPU nodes, the closure must be built on a RHEL 9.8 x86_64 host** with `dnf` and `createrepo_c`; it cannot be built on macOS. The GPU node kernel need not match the installer host kernel, but every target kernel must be named or discovered so its exact `kernel-devel` package is staged.
