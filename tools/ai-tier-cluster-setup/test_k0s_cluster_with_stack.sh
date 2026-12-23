@@ -1882,6 +1882,7 @@ _simulate_airgap_nvidia_stream() (
   trace_file=$(mktemp /tmp/airgap-nvidia-stream.XXXXXX)
   trap 'rm -f "${trace_file}"' EXIT
 
+  eval "$(_extract_airgap_fn _rhel9_nvidia_driver_open_pin)"
   eval "$(_extract_airgap_fn _rhel9_nvidia_driver_rpm_visible)"
   eval "$(_extract_airgap_fn ensure_rhel9_nvidia_driver_stream)"
 
@@ -1926,6 +1927,235 @@ assert_eq "Ubuntu 24.04 never runs RHEL 9 module commands" "" "${_ubuntu24_trace
 
 assert_eq "the non-air-gap installer does not call the air-gap stream helper" \
   "0" "$(grep -c 'ensure_rhel9_nvidia_driver_stream' "${SCRIPT}" | tr -d '[:space:]')"
+
+# ── Tests: MPR-351 air-gap RHEL NVIDIA kernel module + node SSH keepalive ────
+# Blackwell (RTX PRO 6000) binds only the NVIDIA open kernel module. The RPM
+# closure builder picks the module from aiPlatform.defaultAcceleratorType, pins
+# the open module to the 580 series, and records the choice; the installer
+# installs that module, refuses a proprietary closure for Blackwell, and checks
+# the loaded module. Separately, installer -> node SSH must not hang forever on
+# a silently dropped connection.
+
+suite "MPR-351 air-gap NVIDIA kernel module"
+echo "▶ MPR-351 air-gap NVIDIA kernel module"
+
+# Prints "<flavor> <pkg> <driver-version>" or "ERR: ..." and "rc=<status>".
+_mpr351_resolve() (
+  local accel="$1" flavor="$2" version="${3:-}"
+  log() { :; }; warn() { :; }; err() { echo "ERR: $*"; exit 1; }
+  yq() { "${YQ_BIN}" "$@"; }
+  local cfg=""
+  if [[ -n "${accel}" ]]; then
+    cfg="$(mktemp)"
+    printf 'aiPlatform:\n  defaultAcceleratorType: %s\n' "${accel}" > "${cfg}"
+  fi
+  CONFIG_FILE="${cfg}"
+  NVIDIA_KMOD_FLAVOR="${flavor}"
+  NVIDIA_DRIVER_VERSION="${version}"
+  NVIDIA_OPEN_DRIVER_VERSION_DEFAULT="580.196.11"
+  eval "$(_extract_airgap_fn config_accelerator)"
+  eval "$(_extract_airgap_fn resolve_nvidia_kmod_flavor)"
+  resolve_nvidia_kmod_flavor
+  echo "${NVIDIA_KMOD_FLAVOR} ${NVIDIA_KMOD_PKG} ${NVIDIA_DRIVER_VERSION:-<latest>}"
+  [[ -n "${cfg}" ]] && rm -f "${cfg}"
+)
+
+if [[ -n "${YQ_BIN}" ]]; then
+  assert_eq "auto picks the pinned open module for RTX_PRO_6000_BLACKWELL" \
+    "open kmod-nvidia-open-dkms 580.196.11" "$(_mpr351_resolve RTX_PRO_6000_BLACKWELL auto | head -1)"
+  assert_eq "auto keeps the proprietary module and unpinned driver for L40S" \
+    "proprietary kmod-nvidia-latest-dkms <latest>" "$(_mpr351_resolve L40S auto | head -1)"
+  assert_eq "auto keeps the proprietary module for H100" \
+    "proprietary kmod-nvidia-latest-dkms <latest>" "$(_mpr351_resolve H100 auto | head -1)"
+  assert_eq "an explicit --driver-version wins over the open-module pin" \
+    "open kmod-nvidia-open-dkms 580.105.08" "$(_mpr351_resolve RTX_PRO_6000_BLACKWELL auto 580.105.08 | head -1)"
+  assert_eq "--nvidia-kmod open is honoured for a non-Blackwell accelerator" \
+    "open kmod-nvidia-open-dkms 580.196.11" "$(_mpr351_resolve H100 open | head -1)"
+  _out="$(_mpr351_resolve RTX_PRO_6000_BLACKWELL proprietary)"
+  _ab_has "--nvidia-kmod proprietary is rejected for Blackwell" "${_out}" "ERR: --nvidia-kmod proprietary cannot drive RTX PRO 6000 Blackwell"
+fi
+assert_eq "without a config, auto keeps the proprietary module" \
+  "proprietary kmod-nvidia-latest-dkms <latest>" "$(_mpr351_resolve "" auto | head -1)"
+
+assert_eq "the closure package list uses the resolved kernel module" \
+  "1" "$(grep -c '"${NVIDIA_KMOD_PKG}${_drv_suffix}"' "${AIRGAP_SCRIPT}" | tr -d '[:space:]')"
+assert_eq "the closure builder no longer hardcodes the proprietary kmod in its package list" \
+  "0" "$(grep -c '"kmod-nvidia-latest-dkms${_drv_suffix}"' "${AIRGAP_SCRIPT}" | tr -d '[:space:]')"
+assert_eq "the closure records its kernel module flavor for the installer" \
+  "1" "$(grep -c '"${NVIDIA_KMOD_FLAVOR}" > "${CLOSURE_DIR}/.kmod-flavor"' "${AIRGAP_SCRIPT}" | tr -d '[:space:]')"
+assert_eq "the flavor is resolved before the RHEL 9 module stream is selected" "yes" \
+  "$(awk '/^  resolve_nvidia_kmod_flavor$/{a=NR} /^  ensure_rhel9_nvidia_driver_stream$/{b=NR} END{print (a && b && a<b) ? "yes" : "no"}' "${AIRGAP_SCRIPT}")"
+
+# RHEL 9 open module: the open-dkms stream, not latest-dkms.
+_rhel9_open_trace="$(
+  NVIDIA_KMOD_PKG=kmod-nvidia-open-dkms
+  _simulate_airgap_nvidia_stream_open() (
+    local trace_file; trace_file=$(mktemp /tmp/airgap-nvidia-stream.XXXXXX)
+    trap 'rm -f "${trace_file}"' EXIT
+    eval "$(_extract_airgap_fn _rhel9_nvidia_driver_open_pin)"
+    eval "$(_extract_airgap_fn _rhel9_nvidia_driver_rpm_visible)"
+    eval "$(_extract_airgap_fn ensure_rhel9_nvidia_driver_stream)"
+    GPU_NODE_OS=rhel9; _vis=false
+    log() { :; }; err() { printf 'err %s\n' "$*" >>"${trace_file}"; return 1; }
+    sudo() {
+      printf '%s\n' "$*" >>"${trace_file}"
+      if [[ "$*" == *repoquery* ]]; then [[ "${_vis}" == true ]] && printf '%s\n' kmod-nvidia-open-dkms; return 0; fi
+      [[ "$*" == *"module enable nvidia-driver:open-dkms"* ]] && _vis=true
+      return 0
+    }
+    ensure_rhel9_nvidia_driver_stream || true
+    cat "${trace_file}"
+  )
+  _simulate_airgap_nvidia_stream_open
+)"
+assert_eq "RHEL 9 open module enables the open-dkms stream" \
+  "1" "$(grep -c 'module enable nvidia-driver:open-dkms' <<<"${_rhel9_open_trace}" | tr -d '[:space:]')"
+assert_eq "RHEL 9 open module never enables latest-dkms" \
+  "0" "$(grep -c 'latest-dkms' <<<"${_rhel9_open_trace}" | tr -d '[:space:]')"
+assert_eq "RHEL 9 open module checks visibility of kmod-nvidia-open-dkms" \
+  "2" "$(grep -c 'repoquery.*kmod-nvidia-open-dkms' <<<"${_rhel9_open_trace}" | tr -d '[:space:]')"
+
+# RHEL 9 pinned open module: NVIDIA's open-dkms stream carries only the newest
+# open builds, so a pinned driver (580.196.11 by default) needs its branch
+# stream (580-open). The build host may already have open-dkms enabled, where
+# the package name is visible but the pinned version is not.
+# Args: <kmod pkg> <driver version> <unpinned name visible at start: true|false>
+_simulate_airgap_nvidia_stream_pinned() (
+  local pkg="$1" version="$2" name_visible="$3"
+  local trace_file; trace_file=$(mktemp /tmp/airgap-nvidia-stream.XXXXXX)
+  trap 'rm -f "${trace_file}"' EXIT
+  eval "$(_extract_airgap_fn _rhel9_nvidia_driver_open_pin)"
+  eval "$(_extract_airgap_fn _rhel9_nvidia_driver_rpm_visible)"
+  eval "$(_extract_airgap_fn ensure_rhel9_nvidia_driver_stream)"
+  GPU_NODE_OS=rhel9; NVIDIA_KMOD_PKG="${pkg}"; NVIDIA_DRIVER_VERSION="${version}"
+  _branch_enabled=false
+  log() { printf 'log %s\n' "$*" >>"${trace_file}"; }
+  err() { printf 'err %s\n' "$*" >>"${trace_file}"; return 1; }
+  sudo() {
+    printf '%s\n' "$*" >>"${trace_file}"
+    if [[ "$*" == *repoquery* ]]; then
+      local spec="${*: -1}"
+      # Versioned spec: only the branch stream publishes it. Bare name: visible
+      # from the default stream when name_visible, or once a stream is enabled.
+      if [[ "${spec}" == *-3:* ]]; then
+        [[ "${_branch_enabled}" == true ]] && printf '%s\n' "${pkg}"
+      elif [[ "${name_visible}" == true || "${_branch_enabled}" == true ]]; then
+        printf '%s\n' "${pkg}"
+      fi
+      return 0
+    fi
+    [[ "$*" == *"module enable nvidia-driver:${version%%.*}-open"* ]] && _branch_enabled=true
+    [[ "$*" == *"module enable nvidia-driver:latest-dkms"* ]] && _branch_enabled=true
+    return 0
+  }
+  ensure_rhel9_nvidia_driver_stream || true
+  cat "${trace_file}"
+)
+
+_pin_trace="$(_simulate_airgap_nvidia_stream_pinned kmod-nvidia-open-dkms 580.196.11 false)"
+assert_eq "RHEL 9 pinned open module enables the 580-open stream" \
+  "1" "$(grep -c 'module enable nvidia-driver:580-open' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "RHEL 9 pinned open module does not enable open-dkms" \
+  "0" "$(grep -c 'nvidia-driver:open-dkms' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "RHEL 9 pinned open module checks the pinned version is visible" \
+  "2" "$(grep -c 'repoquery.*kmod-nvidia-open-dkms-3:580.196.11' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "RHEL 9 pinned open module resolves without error" \
+  "0" "$(grep -c '^err ' <<<"${_pin_trace}" | tr -d '[:space:]')"
+
+_pin_trace="$(_simulate_airgap_nvidia_stream_pinned kmod-nvidia-open-dkms 580.196.11 true)"
+assert_eq "open-dkms already enabled (pin hidden): stream is reset" \
+  "1" "$(grep -c 'module reset nvidia-driver' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "open-dkms already enabled (pin hidden): 580-open is enabled" \
+  "1" "$(grep -c 'module enable nvidia-driver:580-open' <<<"${_pin_trace}" | tr -d '[:space:]')"
+
+_pin_trace="$(_simulate_airgap_nvidia_stream_pinned kmod-nvidia-open-dkms 590.48.01 false)"
+assert_eq "RHEL 9 open module pinned to another branch uses that branch stream" \
+  "1" "$(grep -c 'module enable nvidia-driver:590-open' <<<"${_pin_trace}" | tr -d '[:space:]')"
+
+_pin_trace="$(_simulate_airgap_nvidia_stream_pinned kmod-nvidia-latest-dkms 580.196.11 false)"
+assert_eq "proprietary module keeps the latest-dkms stream" \
+  "1" "$(grep -c 'module enable nvidia-driver:latest-dkms' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "proprietary module visibility check stays unversioned" \
+  "0" "$(grep -c 'repoquery.*-3:' <<<"${_pin_trace}" | tr -d '[:space:]')"
+
+# Installer: _install_nvidia_from_closure against a fake closure with SSH mocked.
+# Prints the trace (remote script bodies, scp marker) and "rc=<status>".
+_mpr351_install() (
+  local marker="$1" kmod_rpm="$2" accel="$3"
+  local dir trace
+  dir="$(mktemp -d)"; trace="$(mktemp)"
+  mkdir -p "${dir}/nvidia-closure/repodata"
+  touch "${dir}/nvidia-closure/repodata/repomd.xml" \
+        "${dir}/nvidia-closure/kernel-devel-6.12.0-55.el10.x86_64.rpm"
+  echo rpm > "${dir}/nvidia-closure/.pkg-format"
+  [[ -n "${marker}" ]] && echo "${marker}" > "${dir}/nvidia-closure/.kmod-flavor"
+  [[ -n "${kmod_rpm}" ]] && touch "${dir}/nvidia-closure/${kmod_rpm}-580.196.11-1.el10.x86_64.rpm"
+  AIRGAP_NVIDIA_CLOSURE_DIR="${dir}/nvidia-closure"
+  DEFAULT_ACCELERATOR="${accel}"
+  scp_file() { echo "SCP" >> "${trace}"; }
+  ssh_exec() {
+    case "$2" in
+      "uname -r") echo "6.12.0-55.el10.x86_64" ;;
+      nvidia-smi*) echo "580.196.11" ;;
+      *) printf '%s\n' "$2" >> "${trace}" ;;
+    esac
+  }
+  eval "$(_extract_fn _install_nvidia_from_closure)"
+  local rc=0
+  _install_nvidia_from_closure 10.0.0.9 >/dev/null 2>"${dir}/err" || rc=$?
+  cat "${trace}" "${dir}/err"
+  echo "rc=${rc}"
+  rm -rf "${dir}" "${trace}"
+)
+
+_out="$(_mpr351_install open kmod-nvidia-open-dkms RTX_PRO_6000_BLACKWELL)"
+_ab_has "open closure: install succeeds" "${_out}" "rc=0"
+_ab_has "open closure: node installs kmod-nvidia-open-dkms" "${_out}" "KMOD_PKG='kmod-nvidia-open-dkms'"
+_ab_has "open closure: node verifies the loaded open module" "${_out}" "KMOD_FLAVOR='open'"
+_ab_has "open closure: the remote script checks the open-module banner" "${_out}" "grep -q 'Open Kernel Module' /proc/driver/nvidia/version"
+_ab_has "open closure: dnf installs the selected kernel module" "${_out}" '"${KMOD_PKG}" nvidia-driver-cuda'
+
+_out="$(_mpr351_install "" kmod-nvidia-open-dkms RTX_PRO_6000_BLACKWELL)"
+_ab_has "unmarked closure with the open RPM is treated as open" "${_out}" "KMOD_PKG='kmod-nvidia-open-dkms'"
+
+_out="$(_mpr351_install "" kmod-nvidia-latest-dkms L40S)"
+_ab_has "unmarked older closure keeps the proprietary module for L40S" "${_out}" "KMOD_PKG='kmod-nvidia-latest-dkms'"
+_ab_has "unmarked older closure still installs for L40S" "${_out}" "rc=0"
+
+_out="$(_mpr351_install proprietary kmod-nvidia-latest-dkms RTX_PRO_6000_BLACKWELL)"
+_ab_has "proprietary closure is refused for Blackwell" "${_out}" "rc=1"
+_ab_has "proprietary closure refusal explains the open-module requirement" "${_out}" "work only with the NVIDIA open kernel module"
+assert_eq "proprietary closure is refused before the ~500 MB copy" \
+  "0" "$(grep -c '^SCP$' <<<"${_out}" | tr -d '[:space:]')"
+
+_out="$(_mpr351_install open "" RTX_PRO_6000_BLACKWELL)"
+_ab_has "a closure missing its kernel module RPM is refused" "${_out}" "has no kmod-nvidia-open-dkms RPM"
+_ab_has "a closure missing its kernel module RPM fails" "${_out}" "rc=1"
+
+_out="$(_mpr351_install bogus kmod-nvidia-open-dkms H100)"
+_ab_has "an unknown .kmod-flavor value is refused" "${_out}" "expected open or proprietary"
+
+# SSH keepalive on every installer -> node session helper.
+_mpr351_ssh_args() (
+  local helper="$1" key="$2"
+  SSH_USER=ec2-user; SSH_KEY_PATH="${key}"
+  ssh() { printf '%s\n' "$*"; }
+  scp() { printf '%s\n' "$*"; }
+  eval "$(_extract_fn ssh_exec)"; eval "$(_extract_fn scp_file)"
+  if [[ "${helper}" == ssh_exec ]]; then ssh_exec 10.0.0.9 true; else scp_file /dev/null 10.0.0.9 /tmp/x; fi
+)
+for _h in ssh_exec scp_file; do
+  for _k in /tmp/k.pem ""; do
+    _a="$(_mpr351_ssh_args "${_h}" "${_k}")"
+    _ab_has "${_h} (${_k:-no key}) sends ServerAliveInterval=15" "${_a}" "ServerAliveInterval=15"
+    _ab_has "${_h} (${_k:-no key}) sends ServerAliveCountMax=8" "${_a}" "ServerAliveCountMax=8"
+  done
+done
+_a="$(SSH_SERVER_ALIVE_INTERVAL=5 SSH_SERVER_ALIVE_COUNT_MAX=3 _mpr351_ssh_args ssh_exec /tmp/k.pem)"
+_ab_has "ssh_exec keepalive interval is overridable" "${_a}" "ServerAliveInterval=5"
+_ab_has "ssh_exec keepalive count is overridable" "${_a}" "ServerAliveCountMax=3"
+assert_eq "the node-prep SSH session also sends keepalives" "1" \
+  "$(grep -B1 -A4 'local _prep_rc=0' "${SCRIPT}" | grep -c 'ServerAliveInterval' | tr -d '[:space:]')"
 
 # ── Tests: Blackwell NVIDIA open-module switch ───────────────────────────────
 # A package change alone does not replace a proprietary NVIDIA module already
