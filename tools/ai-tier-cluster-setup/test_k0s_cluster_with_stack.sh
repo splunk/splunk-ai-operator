@@ -1882,6 +1882,7 @@ _simulate_airgap_nvidia_stream() (
   trace_file=$(mktemp /tmp/airgap-nvidia-stream.XXXXXX)
   trap 'rm -f "${trace_file}"' EXIT
 
+  eval "$(_extract_airgap_fn _rhel9_nvidia_driver_open_pin)"
   eval "$(_extract_airgap_fn _rhel9_nvidia_driver_rpm_visible)"
   eval "$(_extract_airgap_fn ensure_rhel9_nvidia_driver_stream)"
 
@@ -1991,6 +1992,7 @@ _rhel9_open_trace="$(
   _simulate_airgap_nvidia_stream_open() (
     local trace_file; trace_file=$(mktemp /tmp/airgap-nvidia-stream.XXXXXX)
     trap 'rm -f "${trace_file}"' EXIT
+    eval "$(_extract_airgap_fn _rhel9_nvidia_driver_open_pin)"
     eval "$(_extract_airgap_fn _rhel9_nvidia_driver_rpm_visible)"
     eval "$(_extract_airgap_fn ensure_rhel9_nvidia_driver_stream)"
     GPU_NODE_OS=rhel9; _vis=false
@@ -2012,6 +2014,69 @@ assert_eq "RHEL 9 open module never enables latest-dkms" \
   "0" "$(grep -c 'latest-dkms' <<<"${_rhel9_open_trace}" | tr -d '[:space:]')"
 assert_eq "RHEL 9 open module checks visibility of kmod-nvidia-open-dkms" \
   "2" "$(grep -c 'repoquery.*kmod-nvidia-open-dkms' <<<"${_rhel9_open_trace}" | tr -d '[:space:]')"
+
+# RHEL 9 pinned open module: NVIDIA's open-dkms stream carries only the newest
+# open builds, so a pinned driver (580.196.11 by default) needs its branch
+# stream (580-open). The build host may already have open-dkms enabled, where
+# the package name is visible but the pinned version is not.
+# Args: <kmod pkg> <driver version> <unpinned name visible at start: true|false>
+_simulate_airgap_nvidia_stream_pinned() (
+  local pkg="$1" version="$2" name_visible="$3"
+  local trace_file; trace_file=$(mktemp /tmp/airgap-nvidia-stream.XXXXXX)
+  trap 'rm -f "${trace_file}"' EXIT
+  eval "$(_extract_airgap_fn _rhel9_nvidia_driver_open_pin)"
+  eval "$(_extract_airgap_fn _rhel9_nvidia_driver_rpm_visible)"
+  eval "$(_extract_airgap_fn ensure_rhel9_nvidia_driver_stream)"
+  GPU_NODE_OS=rhel9; NVIDIA_KMOD_PKG="${pkg}"; NVIDIA_DRIVER_VERSION="${version}"
+  _branch_enabled=false
+  log() { printf 'log %s\n' "$*" >>"${trace_file}"; }
+  err() { printf 'err %s\n' "$*" >>"${trace_file}"; return 1; }
+  sudo() {
+    printf '%s\n' "$*" >>"${trace_file}"
+    if [[ "$*" == *repoquery* ]]; then
+      local spec="${*: -1}"
+      # Versioned spec: only the branch stream publishes it. Bare name: visible
+      # from the default stream when name_visible, or once a stream is enabled.
+      if [[ "${spec}" == *-3:* ]]; then
+        [[ "${_branch_enabled}" == true ]] && printf '%s\n' "${pkg}"
+      elif [[ "${name_visible}" == true || "${_branch_enabled}" == true ]]; then
+        printf '%s\n' "${pkg}"
+      fi
+      return 0
+    fi
+    [[ "$*" == *"module enable nvidia-driver:${version%%.*}-open"* ]] && _branch_enabled=true
+    [[ "$*" == *"module enable nvidia-driver:latest-dkms"* ]] && _branch_enabled=true
+    return 0
+  }
+  ensure_rhel9_nvidia_driver_stream || true
+  cat "${trace_file}"
+)
+
+_pin_trace="$(_simulate_airgap_nvidia_stream_pinned kmod-nvidia-open-dkms 580.196.11 false)"
+assert_eq "RHEL 9 pinned open module enables the 580-open stream" \
+  "1" "$(grep -c 'module enable nvidia-driver:580-open' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "RHEL 9 pinned open module does not enable open-dkms" \
+  "0" "$(grep -c 'nvidia-driver:open-dkms' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "RHEL 9 pinned open module checks the pinned version is visible" \
+  "2" "$(grep -c 'repoquery.*kmod-nvidia-open-dkms-3:580.196.11' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "RHEL 9 pinned open module resolves without error" \
+  "0" "$(grep -c '^err ' <<<"${_pin_trace}" | tr -d '[:space:]')"
+
+_pin_trace="$(_simulate_airgap_nvidia_stream_pinned kmod-nvidia-open-dkms 580.196.11 true)"
+assert_eq "open-dkms already enabled (pin hidden): stream is reset" \
+  "1" "$(grep -c 'module reset nvidia-driver' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "open-dkms already enabled (pin hidden): 580-open is enabled" \
+  "1" "$(grep -c 'module enable nvidia-driver:580-open' <<<"${_pin_trace}" | tr -d '[:space:]')"
+
+_pin_trace="$(_simulate_airgap_nvidia_stream_pinned kmod-nvidia-open-dkms 590.48.01 false)"
+assert_eq "RHEL 9 open module pinned to another branch uses that branch stream" \
+  "1" "$(grep -c 'module enable nvidia-driver:590-open' <<<"${_pin_trace}" | tr -d '[:space:]')"
+
+_pin_trace="$(_simulate_airgap_nvidia_stream_pinned kmod-nvidia-latest-dkms 580.196.11 false)"
+assert_eq "proprietary module keeps the latest-dkms stream" \
+  "1" "$(grep -c 'module enable nvidia-driver:latest-dkms' <<<"${_pin_trace}" | tr -d '[:space:]')"
+assert_eq "proprietary module visibility check stays unversioned" \
+  "0" "$(grep -c 'repoquery.*-3:' <<<"${_pin_trace}" | tr -d '[:space:]')"
 
 # Installer: _install_nvidia_from_closure against a fake closure with SSH mocked.
 # Prints the trace (remote script bodies, scp marker) and "rc=<status>".

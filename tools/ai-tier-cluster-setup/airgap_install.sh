@@ -175,6 +175,8 @@ OPTIONS
                         Env: NVIDIA_DRIVER_VERSION
                         With the open kernel module and no value given, the
                         driver is pinned to 580.196.11.
+                        On RHEL 9 a pinned open module selects its branch
+                        module stream (e.g. nvidia-driver:580-open).
 
   --nvidia-kmod FLAVOR  NVIDIA kernel module for an RPM (RHEL) closure:
                         auto (default), open, proprietary.
@@ -574,10 +576,21 @@ require_cmd() {
   command -v "$1" >/dev/null 2>&1 || err "Required tool not found: $1 — install it before running this script."
 }
 
+# _rhel9_nvidia_driver_open_pin: the pinned open-module driver version, if any.
+# NVIDIA's RHEL 9 open-dkms stream carries only the newest open builds; a pinned
+# open driver (580.196.11 by default) is published only in its branch stream
+# (580-open), so the stream and the visibility check follow the pin.
+_rhel9_nvidia_driver_open_pin() {
+  [[ "${NVIDIA_KMOD_PKG:-}" == "kmod-nvidia-open-dkms" ]] || return 0
+  printf '%s' "${NVIDIA_DRIVER_VERSION:-}"
+}
+
 _rhel9_nvidia_driver_rpm_visible() {
-  local pkg="${NVIDIA_KMOD_PKG:-kmod-nvidia-latest-dkms}"
+  local pkg="${NVIDIA_KMOD_PKG:-kmod-nvidia-latest-dkms}" spec pin
+  pin="$(_rhel9_nvidia_driver_open_pin)"
+  spec="${pkg}${pin:+-3:${pin}}"
   sudo dnf -q repoquery --available --qf '%{name}' \
-    "${pkg}" 2>/dev/null \
+    "${spec}" 2>/dev/null \
     | grep -qx "${pkg}"
 }
 
@@ -586,18 +599,26 @@ ensure_rhel9_nvidia_driver_stream() {
   # open-dkms as the default stream, which modular-filters the proprietary
   # kmod-nvidia-latest-dkms RPM requested by the established L40S air-gap flow.
   # The open module (kmod-nvidia-open-dkms, Blackwell) lives in the open-dkms
-  # stream. RHEL 10 publishes both variants as ordinary RPMs, while Ubuntu uses
+  # stream when unpinned, and in its branch stream (e.g. 580-open) when a driver
+  # version is pinned: open-dkms holds only the newest open builds.
+  # RHEL 10 publishes both variants as ordinary RPMs, while Ubuntu uses
   # apt, so selecting a stream anywhere except RHEL 9 would either be
   # unnecessary or break an otherwise independent package path.
   [[ "${GPU_NODE_OS}" == "rhel9" ]] || return 0
 
-  local pkg="${NVIDIA_KMOD_PKG:-kmod-nvidia-latest-dkms}" stream="latest-dkms"
-  [[ "${pkg}" == "kmod-nvidia-open-dkms" ]] && stream="open-dkms"
+  local pkg="${NVIDIA_KMOD_PKG:-kmod-nvidia-latest-dkms}" stream="latest-dkms" pin
+  pin="$(_rhel9_nvidia_driver_open_pin)"
+  if [[ -n "${pin}" ]]; then
+    stream="${pin%%.*}-open"
+  elif [[ "${pkg}" == "kmod-nvidia-open-dkms" ]]; then
+    stream="open-dkms"
+  fi
 
   # Preserve a caller-selected compatible stream and avoid needless writes to
-  # the build host when the desired package is already visible.
+  # the build host when the desired package (at the pinned version, if any) is
+  # already visible.
   if _rhel9_nvidia_driver_rpm_visible; then
-    log "RHEL 9 NVIDIA ${stream} module stream already selected."
+    log "RHEL 9 NVIDIA module stream already provides ${pkg}${pin:+ ${pin}}."
     return 0
   fi
 
@@ -608,7 +629,7 @@ ensure_rhel9_nvidia_driver_stream() {
     || err "Could not enable the RHEL 9 nvidia-driver:${stream} module stream."
 
   _rhel9_nvidia_driver_rpm_visible \
-    || err "The RHEL 9 ${stream} stream was enabled, but ${pkg} is still unavailable."
+    || err "The RHEL 9 ${stream} stream was enabled, but ${pkg}${pin:+ ${pin}} is still unavailable."
 }
 
 sha256() {
@@ -755,8 +776,6 @@ bundle_profile() {
   [[ "${p}" == "cpuOnly" ]] && echo "cpuOnly" || echo "fullfeature"
 }
 
-# bundle_model_config: the model artifact configuration fullfeature loads for the
-# configured accelerator, chosen exactly as k0s_cluster_with_stack.sh chooses it.
 # config_accelerator: aiPlatform.defaultAcceleratorType from the cluster config,
 # lowercased; empty when there is no config or the key is unset. Falls back to
 # the yq staged in step 2 because this host need not have yq on PATH.
@@ -814,6 +833,8 @@ resolve_nvidia_kmod_flavor() {
   log "NVIDIA kernel module : ${NVIDIA_KMOD_FLAVOR} (${NVIDIA_KMOD_PKG})"
 }
 
+# bundle_model_config: the model artifact configuration fullfeature loads for the
+# configured accelerator, chosen exactly as k0s_cluster_with_stack.sh chooses it.
 bundle_model_config() {
   local accel=""
   [[ -n "${CONFIG_FILE:-}" ]] && accel="$(yq eval '.aiPlatform.defaultAcceleratorType // ""' "${CONFIG_FILE}" 2>/dev/null || echo "")"
