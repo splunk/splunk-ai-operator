@@ -265,6 +265,8 @@ them out: the `traefik-callback` SAN, the `splunk-ca.pem` file and its
 `splunk.pem` ConfigMap entry, the `splunk-callback` router, the
 `splunk-management` service, the `splunk-tls` transport, the `splunk-callback`
 entrypoint, the port 9443 policy rule, and the `traefik-callback` Service.
+If you add the HTTPS callback later, step 4 of this addendum tells you how to
+add these items.
 
 Use PKI-issued certificates. Check the SANs, issuer, validity, key strength,
 and signature algorithm with `openssl x509 -in <certificate.pem> -noout -text`.
@@ -644,7 +646,7 @@ For items 3 and 4, do these checks each time:
 - Restart Traefik so that it loads the certificate. Delete the SAIA and SLIM
   pods so that they start with new connections and no cached state. Before
   you run these commands, make sure `oc config current-context` shows the test
-  cluster. Wait for the replacement API pods to be Ready. Record their IPs.
+  cluster.
 
   ```bash
   oc -n "$ns" rollout restart "deployment/$gateway"
@@ -652,9 +654,11 @@ For items 3 and 4, do these checks each time:
   oc -n ai-platform delete pod -l 'app in (openshift-ai-platform-saia,openshift-ai-platform-slim)'
   ```
 
-  After the replacement API pods are Ready, get their IPs:
+  Wait for the replacement pods to be Ready. Then record their IPs:
 
   ```bash
+  oc -n ai-platform wait pod --for=condition=Ready --timeout=300s \
+    -l 'app in (openshift-ai-platform-saia,openshift-ai-platform-slim)'
   oc -n ai-platform get pods -o wide -l 'app in (openshift-ai-platform-saia,openshift-ai-platform-slim)'
   ```
 
@@ -699,6 +703,30 @@ If a client accepts a bad certificate, or SLIM logs the warning, keep the HTTP
 callback and stop. Also stop if you cannot complete the live test or cannot
 show the required certificate errors. The SLIM warning in step 1 of this
 addendum is a known risk on AI Tier 1.0.1.
+
+**Add the callback items to production.** Do this only if you left out the
+step 4 only items in step 1 of this addendum. Keep the HTTP callback and the
+current `issuer_uri`. Set `ns`, `gateway`, and `pki` as in step 1. Make the
+changes in this order:
+
+1. Get a new private certificate that has both private SANs from the file
+   table. Run the Secret command from step 1 again.
+2. Run the `ai-tier-upstream-cas` command from step 1 that adds `splunk.pem`.
+3. Add the `splunk-callback` router, the `splunk-management` service, and the
+   `splunk-tls` transport to `ai-tier-extra-routes.yaml`. Apply the
+   `ai-tier-extra-routes` ConfigMap again.
+4. Add the port 9443 rule to the Traefik ingress policy. Add the
+   `splunk-callback` entrypoint argument to the Deployment. Apply the policy
+   first and then the Deployment, as in step 1.
+5. Restart Traefik so that all pods load the new certificate, CA file, and
+   routes together. Then create the `traefik-callback` Service.
+
+```bash
+oc -n "$ns" rollout restart "deployment/$gateway"
+oc -n "$ns" rollout status "deployment/$gateway" --timeout=180s
+oc -n "$ns" expose "deployment/$gateway" --name=traefik-callback \
+  --type=ClusterIP --port=8443 --target-port=9443
+```
 
 **Add the new issuer to AI Tier.** Add this entry to `splunk.trustedIssuers` in
 the installer configuration. Keep the existing keys and the old issuer in the
