@@ -7,11 +7,9 @@ OpenShift Routes. SAIA and Slim send callbacks to a private Traefik listener;
 Traefik connects to the Splunk management endpoint over certificate-verified
 HTTPS on port 8089.
 
-For copyable OpenShift commands and YAML that also cover BYOLLM inference,
-OIDC token issuance, and private token introspection, see the
-[post-install Traefik example](traefik-post-install/README.md). It uses a
-private HTTPS callback and the Traefik file provider. Choose one gateway
-configuration; do not deploy both examples for the same hostnames.
+For a private HTTPS callback and Bring Your Own LLM (BYOLLM), use the
+[optional addendum](#add-a-private-https-callback-and-byollm) after steps 1 and 2.
+It uses the same Traefik deployment and the same SAIA and SLIM routes.
 
 ```mermaid
 flowchart LR
@@ -150,6 +148,7 @@ These events are off by default.
 
 The private callback listener on `:8080` and the upstream to the OpenShift
 internal router on port `80` use HTTP. They have no TLS events.
+The optional HTTPS addendum uses different private listener ports.
 
 By default, Traefik also checks for new Traefik releases. This check is a TLS
 connection from Traefik to `https://update.traefik.io/`, and it has no TLS
@@ -236,3 +235,257 @@ values are examples.
    `conn_id`. Traefik can keep a connection to Splunk open for more requests.
    The `tls.close` event of that connection comes when Traefik closes the idle
    connection.
+
+## Add a private HTTPS callback and BYOLLM
+
+Complete steps 1 and 2 first. Use this section in place of the HTTP callback
+in step 3. Keep the current Traefik deployment, Kubernetes CRD provider, and
+SAIA and SLIM routes. This example adds four rules to the same gateway. It
+assumes you already have an external Splunk search head, an authenticated
+OpenAI-compatible model proxy, and a Keycloak realm. It does not install them.
+
+Replace the example names, ports, and labels with your site values. Confirm
+that Traefik can reach all three HTTPS upstreams. Do not use gateway addresses
+as upstream addresses. Preserve the existing Keycloak issuer. The example
+uses `https://oidc.apps.example.com/realms/llm`. If necessary, configure the
+provider's [canonical hostname and trusted proxy settings](https://www.keycloak.org/server/reverseproxy)
+before you publish the token URL. Restrict direct access to the model and OIDC
+upstreams. Do not route to an unauthenticated model server.
+
+### 1. Configure CA trust and the additional rules
+
+Use PKI-issued certificates. Check the SANs, issuer, validity, key strength,
+and signature algorithm with `openssl x509 -in <certificate.pem> -noout -text`.
+Keep the current SAIA and SLIM certificates. Add serving certificates for the
+two new client-facing names and the two private Service names. Add the three
+upstream CA bundles to Traefik. Keep private keys in TLS Secrets and client
+credentials in the site's secret store.
+
+| Caller | CA to trust |
+|---|---|
+| Splunk search runtime and SAIA runtime | Traefik CA for `model.apps.example.com` and `oidc.apps.example.com` |
+| SAIA, SLIM, and model-proxy runtimes | Traefik CA for the private Service they call |
+| Traefik | Splunk management, model proxy, and Keycloak upstream CAs |
+
+Use the supported trust configuration for each runtime. Keep its existing
+trust roots. Trust in Splunk Web or the browser alone is not sufficient for
+server-side calls. Do not disable certificate verification or manually edit
+pods that the AI Tier operator manages.
+
+Save the following as `ai-tier-extra-routes.yaml`. Replace the example DNS
+names and realm. `websecure` is the existing HTTPS entrypoint on port 8443.
+
+```yaml
+tls:
+  certificates:
+    - {certFile: /etc/traefik/extra-public/tls.crt, keyFile: /etc/traefik/extra-public/tls.key}
+    - {certFile: /etc/traefik/extra-private/tls.crt, keyFile: /etc/traefik/extra-private/tls.key}
+http:
+  routers:
+    splunk-callback:
+      entryPoints: [splunk-callback]
+      rule: 'Host(`traefik-callback.ai-platform.svc.cluster.local`) && Method(`GET`) && (Path(`/services/authorization/tokens-keys`) || Path(`/services/authentication/current-context`))'
+      service: splunk-management
+      tls: {}
+    byollm-inference:
+      entryPoints: [websecure]
+      rule: 'Host(`model.apps.example.com`) && Method(`POST`) && Path(`/v1/chat/completions`)'
+      service: model
+      tls: {}
+    oidc-token:
+      entryPoints: [websecure]
+      rule: 'Host(`oidc.apps.example.com`) && Method(`POST`) && Path(`/realms/llm/protocol/openid-connect/token`)'
+      middlewares: [oidc-headers]
+      service: keycloak
+      tls: {}
+    oidc-introspection:
+      entryPoints: [oidc-introspection]
+      rule: 'Host(`traefik-introspection.ai-platform.svc.cluster.local`) && Method(`POST`) && Path(`/realms/llm/protocol/openid-connect/token/introspect`)'
+      middlewares: [oidc-headers]
+      service: keycloak
+      tls: {}
+  middlewares:
+    oidc-headers:
+      headers:
+        customRequestHeaders:
+          Forwarded: ''
+          X-Forwarded-Host: oidc.apps.example.com
+          X-Forwarded-Port: '443'
+          X-Forwarded-Proto: https
+          X-Forwarded-Prefix: ''
+        customResponseHeaders: {Cache-Control: no-store}
+  services:
+    splunk-management:
+      loadBalancer:
+        passHostHeader: false
+        serversTransport: splunk-tls
+        servers: [{url: 'https://splunk-mgmt.example.com:8089'}]
+    model:
+      loadBalancer:
+        passHostHeader: false
+        serversTransport: model-tls
+        servers: [{url: 'https://model-auth.provider.svc.cluster.local:443'}]
+    keycloak:
+      loadBalancer:
+        passHostHeader: false
+        serversTransport: keycloak-tls
+        servers: [{url: 'https://keycloak.provider.svc.cluster.local:8443'}]
+  serversTransports:
+    splunk-tls: {serverName: splunk-mgmt.example.com, rootCAs: [/etc/traefik/upstream-cas/splunk.pem], insecureSkipVerify: false}
+    model-tls: {serverName: model-auth.provider.svc.cluster.local, rootCAs: [/etc/traefik/upstream-cas/model.pem], insecureSkipVerify: false}
+    keycloak-tls: {serverName: keycloak.provider.svc.cluster.local, rootCAs: [/etc/traefik/upstream-cas/oidc.pem], insecureSkipVerify: false}
+```
+
+Create the additional Secrets and ConfigMaps. Run the shell commands in Bash.
+
+```bash
+set -e -o pipefail
+ns=ai-platform
+gateway=traefik               # Existing Deployment name.
+public_svc=traefik-public     # Existing gateway Service on port 443.
+public_port=https             # Existing Service port name, not the pod port name.
+pki=/secure/path/to/pki
+
+for kind in public private; do
+  oc -n "$ns" create secret tls "ai-tier-extra-$kind" \
+    --cert="$pki/$kind-fullchain.pem" --key="$pki/$kind.key" \
+    --dry-run=client -o yaml | oc apply --server-side -f -
+done
+oc -n "$ns" create configmap ai-tier-upstream-cas \
+  --from-file=splunk.pem="$pki/splunk-ca.pem" --from-file=model.pem="$pki/model-ca.pem" \
+  --from-file=oidc.pem="$pki/oidc-ca.pem" --dry-run=client -o yaml | oc apply --server-side -f -
+oc -n "$ns" create configmap ai-tier-extra-routes --from-file=ai-tier-extra-routes.yaml \
+  --dry-run=client -o yaml | oc apply --server-side -f -
+```
+
+Merge the following into the existing Deployment manifest. Keep its other
+arguments, mounts, and volumes. If the [file provider](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/providers/others/file/)
+is already enabled, add the file to that provider's existing configuration
+mount. Do not add a second `directory` or set both `filename` and `directory`.
+
+```yaml
+# Add under spec.template.spec. Use the existing Traefik container name.
+containers:
+  - name: traefik
+    args: # Append these arguments. Keep the existing ones.
+      - --providers.file.directory=/etc/traefik/extra-routes
+      - --entrypoints.splunk-callback.address=:9443
+      - --entrypoints.oidc-introspection.address=:9444
+    volumeMounts: # Append these mounts.
+      - {name: extra-routes, mountPath: /etc/traefik/extra-routes, readOnly: true}
+      - {name: upstream-cas, mountPath: /etc/traefik/upstream-cas, readOnly: true}
+      - {name: extra-public, mountPath: /etc/traefik/extra-public, readOnly: true}
+      - {name: extra-private, mountPath: /etc/traefik/extra-private, readOnly: true}
+volumes: # Append these volumes.
+  - {name: extra-routes, configMap: {name: ai-tier-extra-routes}}
+  - {name: upstream-cas, configMap: {name: ai-tier-upstream-cas}}
+  - {name: extra-public, secret: {secretName: ai-tier-extra-public}}
+  - {name: extra-private, secret: {secretName: ai-tier-extra-private}}
+```
+
+Before you apply the Deployment, restrict ingress to pod port 9443 to the
+SAIA and SLIM workloads and port 9444 to the model proxy. Add these rules to
+the gateway's ingress NetworkPolicy. Keep its existing OpenShift router
+access to 8443. Replace the workload labels and namespace below. If no policy
+selects Traefik, create one with these rules and the existing required ingress
+rules, including the [OpenShift ingress policy group](https://docs.redhat.com/en/documentation/openshift_container_platform/4.21/html/network_security/network-policy)
+on port 8443. Check other policies too: a second policy can still allow access.
+
+```yaml
+# Add under spec.ingress in the policy that selects Traefik pods.
+- from:
+    - podSelector: {matchLabels: {app: openshift-ai-platform-saia}}
+    - podSelector: {matchLabels: {app: openshift-ai-platform-slim}}
+  ports: [{protocol: TCP, port: 9443}]
+- from:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: provider}}
+      podSelector: {matchLabels: {app: model-auth}}
+  ports: [{protocol: TCP, port: 9444}]
+```
+
+Apply the updated policy and Deployment with the tool that manages them. If
+you manage them as plain manifests, run the following. Create no OpenShift
+Routes for either private Service. Add DNS for the model and OIDC hostnames
+to the same OpenShift ingress address that serves SAIA and SLIM.
+
+```bash
+oc -n "$ns" apply -f traefik-network-policy.yaml -f traefik-deployment.yaml
+oc -n "$ns" rollout status "deployment/$gateway" --timeout=180s
+
+oc -n "$ns" expose "deployment/$gateway" --name=traefik-callback \
+  --type=ClusterIP --port=8443 --target-port=9443 --dry-run=client -o yaml | oc apply -f -
+oc -n "$ns" expose "deployment/$gateway" --name=traefik-introspection \
+  --type=ClusterIP --port=8443 --target-port=9444 --dry-run=client -o yaml | oc apply -f -
+oc -n "$ns" create route passthrough ai-tier-model --service="$public_svc" \
+  --port="$public_port" --hostname=model.apps.example.com --insecure-policy=None \
+  --dry-run=client -o yaml | oc apply -f -
+oc -n "$ns" create route passthrough ai-tier-oidc --service="$public_svc" \
+  --port="$public_port" --hostname=oidc.apps.example.com --insecure-policy=None \
+  --dry-run=client -o yaml | oc apply -f -
+```
+
+### 2. Configure Splunk and the model proxy
+
+- Add this entry to `splunk.trustedIssuers` in the installer configuration.
+  Keep the existing keys and issuers.
+
+  ```yaml
+  splunk:
+    trustedIssuers:
+      - https://traefik-callback.ai-platform.svc.cluster.local:8443
+  ```
+
+  Run `CONFIG_FILE=./my-openshift-cluster-config.yaml ./openshift_with_stack.sh install`
+  from the installer directory to apply the change. Set the same `issuer_uri`
+  in the search head's `[oauth2_settings]` and apply it as described in the
+  [Splunk trust instructions](https://splunk.github.io/splunk-ai-operator/connect/splunk-enterprise/).
+  The allowlist does not redirect traffic. Verify that fresh tokens on your
+  Splunk version use this callback. The two paths here validate tokens; they
+  do not provide the additional REST paths for Agent Mode searches.
+- Set the model proxy's introspection URL to
+  `https://traefik-introspection.ai-platform.svc.cluster.local:8443/realms/llm/protocol/openid-connect/token/introspect`.
+  Use the authorized introspection client. The proxy must reject inactive
+  tokens and enforce the intended issuer, audience, and scope. Restrict
+  Keycloak's trust in forwarded headers to the gateway. No admin, discovery,
+  or introspection paths are published on the client-facing OIDC Route.
+- In **AI Toolkit → Connections**, create a **Custom LLM** connection with
+  OIDC. With AI Toolkit 6.1.0, enter `https://model.apps.example.com/v1` for
+  the endpoint. The request on the wire must be `POST /v1/chat/completions`.
+  Set the token URL to
+  `https://oidc.apps.example.com/realms/llm/protocol/openid-connect/token`.
+  Use the approved model and client credentials. Test the connection, share
+  it with SAIA, and select it in **Settings → General → Model Runtime**.
+
+### 3. Verify before cutover
+
+From an allowed SAIA or SLIM workload, run the first two requests with the
+private CA. From a client that trusts the gateway CA, run the third request.
+Set the CA file paths for the system where you run each command.
+
+```bash
+callback=https://traefik-callback.ai-platform.svc.cluster.local:8443
+curl -sS --max-time 10 --cacert private-ca.pem -o /dev/null -w '%{http_code}\n' \
+  "$callback/services/authorization/tokens-keys?output_mode=json"  # 200
+curl -sS --max-time 10 --cacert private-ca.pem -o /dev/null -w '%{http_code}\n' \
+  "$callback/services/authentication/current-context"              # 401 without a token
+curl -sS --max-time 10 --cacert gateway-ca.pem -o /dev/null -w '%{http_code}\n' \
+  --data 'token=invalid-test-token' \
+  https://oidc.apps.example.com/realms/llm/protocol/openid-connect/token/introspect  # 404
+```
+
+From an unapproved workload, confirm that neither private Service is
+reachable. Confirm that the model proxy rejects requests without a token.
+Sign in to Splunk again. Run this search with your BYOLLM connection name:
+
+```spl
+| makeresults
+| ai prompt="Reply with only BYOLLM_OK" connection="customer-llm"
+```
+
+Run a separate SAIA chat with the same connection. Confirm both return a
+complete answer. Check that Traefik routed the callback, token, inference, and introspection
+requests and that the provider accepted the token. Do not log credentials,
+bearer tokens, or request bodies. Repeat the SAIA and SLIM checks in step 4
+to confirm that the existing routes still work. If this replaces the HTTP
+callback, remove its route and Service when no clients use them. This is a
+routing check, not a FIPS qualification.

@@ -325,11 +325,8 @@ printf 'SAIA: http://%s\n' "$SAIA_HOST"
 printf 'SLIM: http://%s/tenant/slim-api/v1alpha1\n' "$SLIM_HOST"
 ```
 
-The installer-created Routes use HTTP. For a customer-managed HTTPS gateway,
-follow the [post-install Traefik example](traefik-post-install/README.md)
-before you connect the Splunk apps. Use the gateway's HTTPS URLs in Step 6.
-The installer does not configure workload mutual TLS. For Ray dashboard
-diagnostics, see
+The supported Routes use HTTP. HTTPS Route TLS and workload mutual TLS are not
+configured by this installer. Ray dashboard diagnostics are documented in
 [openshift-troubleshooting.md](openshift-troubleshooting.md#raycluster-or-rayservice-does-not-become-ready).
 
 If the SAIA Route is disabled, the documented browser-based Splunk AI Assistant
@@ -402,8 +399,8 @@ Open `http://localhost:18001` and log in as `admin`.
 
 ### Splunk AI Assistant
 
-1. Install [Splunk AI Assistant](https://splunkbase.splunk.com/app/7245) in a
-   version listed in the [AI Tier compatibility matrix](https://splunk.github.io/splunk-ai-operator/reference/compatibility/).
+1. Install [Splunk AI Assistant](https://splunkbase.splunk.com/app/7245)
+   version 2.3.2.
 2. Open **Splunk AI Assistant** to start the onboarding wizard. On **Getting
    started**, select **AI tier** and click **Next**.
 3. On **Configure SOK and Splunk AI Assistant**, enter the full Splunk AI
