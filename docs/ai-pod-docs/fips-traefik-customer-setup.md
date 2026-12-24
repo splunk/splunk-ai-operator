@@ -269,21 +269,22 @@ entrypoint, the port 9443 policy rule, and the `traefik-callback` Service.
 Use PKI-issued certificates. Check the SANs, issuer, validity, key strength,
 and signature algorithm with `openssl x509 -in <certificate.pem> -noout -text`.
 Keep the current SAIA and SLIM certificates. Add serving certificates for the
-two new client-facing names and the two private Service names. Add the three
-upstream CA bundles to Traefik. Keep private keys in TLS Secrets and client
-credentials in the site's secret store.
+two new client-facing names and for private introspection. Add the private
+callback DNS name only for step 4. Give Traefik the CAs for the model proxy
+and Keycloak. Add the Splunk management CA only for step 4. Keep private keys
+in TLS Secrets and client credentials in the site's secret store.
 
 | Caller | CA to trust |
 |---|---|
 | Splunk search runtime and SAIA runtime | CA for `model.apps.example.com` and `oidc.apps.example.com` |
 | SAIA and SLIM Python probes (step 4 only) | CA for the private Splunk callback |
 | Model proxy runtime | CA for the private introspection Service |
-| Traefik | Splunk management, model proxy, and Keycloak upstream CAs |
+| Traefik | Model proxy and Keycloak upstream CAs, plus the Splunk management CA for step 4 only |
 
 AI Tier 1.0.1 has no supported setting to add a CA to the SAIA or SLIM pods.
-Use a private listener certificate from a CA that the deployed images already
-trust. Use a CA that SAIA already trusts for its BYOLLM HTTPS endpoints. If no
-CA that both images trust can issue the private certificate,
+Use a CA that SAIA already trusts for its BYOLLM HTTPS endpoints. For step 4
+only, use a private callback certificate from a CA that the deployed SAIA and
+SLIM images already trust. If no CA that both images trust can issue it,
 **stop before you change the issuer.** Keep the private HTTP callback from
 step 3 of the main procedure. Keep certificate verification enabled for its
 connection to Splunk.
@@ -397,10 +398,26 @@ for kind in public private; do
     --cert="$pki/$kind-fullchain.pem" --key="$pki/$kind.key" \
     --dry-run=client -o yaml | oc apply --server-side -f -
 done
-oc -n "$ns" create configmap ai-tier-upstream-cas \
-  --from-file=splunk.pem="$pki/splunk-ca.pem" --from-file=model.pem="$pki/model-ca.pem" \
-  --from-file=oidc.pem="$pki/oidc-ca.pem" --dry-run=client -o yaml | oc apply --server-side -f -
 oc -n "$ns" create configmap ai-tier-extra-routes --from-file=ai-tier-extra-routes.yaml \
+  --dry-run=client -o yaml | oc apply --server-side -f -
+```
+
+Run only one of the following commands to create `ai-tier-upstream-cas`.
+
+For BYOLLM only, run:
+
+```bash
+oc -n "$ns" create configmap ai-tier-upstream-cas \
+  --from-file=model.pem="$pki/model-ca.pem" --from-file=oidc.pem="$pki/oidc-ca.pem" \
+  --dry-run=client -o yaml | oc apply --server-side -f -
+```
+
+If you also use the HTTPS callback in step 4, run this command instead:
+
+```bash
+oc -n "$ns" create configmap ai-tier-upstream-cas \
+  --from-file=model.pem="$pki/model-ca.pem" --from-file=oidc.pem="$pki/oidc-ca.pem" \
+  --from-file=splunk.pem="$pki/splunk-ca.pem" \
   --dry-run=client -o yaml | oc apply --server-side -f -
 ```
 
@@ -565,8 +582,9 @@ curl -sS --max-time 10 --cacert "$gateway_ca" -o /dev/null -w '%{http_code}\n' \
   https://oidc.apps.example.com/realms/llm/protocol/openid-connect/token/introspect  # 404
 ```
 
-From an unapproved workload, confirm that neither private Service is
-reachable. Confirm that the model proxy rejects requests without a token.
+From an unapproved workload, confirm that the private introspection Service
+is not reachable. Check the private HTTPS callback Service only if you created
+it. Confirm that the model proxy rejects requests without a token.
 
 Run this search with your BYOLLM connection name:
 
@@ -584,8 +602,9 @@ that the existing routes still work.
 
 ### 4. Move the Splunk callback to HTTPS (optional)
 
-Do this step only if you need the HTTPS callback. If you stop at any point in
-this step, keep the HTTP callback from
+Do this step only if you need the HTTPS callback and can complete the live
+test below on a non-production OpenShift cluster. If you cannot run the test,
+or if you stop at any point in this step, keep the HTTP callback from
 [3. Route Splunk callbacks through the private listener](#3-route-splunk-callbacks-through-the-private-listener).
 The BYOLLM routes continue to work with it.
 
@@ -594,17 +613,21 @@ and SLIM builds as production. Complete steps 1 to 3 of this addendum there,
 including the step 4 only items. Do not run this test on the production search
 head. Turn on the TLS connection events from
 [5. Log TLS connections](#5-log-tls-connections) in the test environment. If
-you cannot, use client logs that show TLS errors. In the test environment:
+you cannot, use application logs that show successful callback requests.
+In both cases, use application logs for the rejection checks below.
+
+In the test environment:
 
 1. Add the callback URL to `splunk.trustedIssuers` in the test installer
    configuration and run the install command. Set the test search head's
    `issuer_uri` to the callback URL, restart Splunk, and sign in again.
-2. **Baseline.** Serve the valid private certificate. Send a SAIA chat and an
-   AI Toolkit request to an AI Tier model. Both must succeed. Confirm that
-   both clients used the callback: for each SAIA and SLIM pod IP, the Traefik
-   log has a `tls.setup` event with `"side":"server"`, the callback DNS name in
-   `server_name`, and `"result":"success"`. If the baseline fails, fix it
-   before you continue.
+2. **Baseline.** Serve the valid private certificate. Use an AI Tier model
+   for the SAIA chat and the Toolkit request. Do not use the BYOLLM connection
+   for these callback tests. Both requests must succeed. Confirm that both
+   clients used the HTTPS callback. Match the request time and callback DNS
+   name in each client's logs. If TLS connection events are on, check for a
+   successful `tls.setup` event on port 9443 for each pod IP. Fix any baseline
+   failure before you continue.
 3. **Untrusted CA.** Serve a certificate that has the callback DNS name as a
    SAN but comes from a CA that the SAIA and SLIM images do not trust.
 4. **Wrong hostname.** Serve a certificate from a CA that the images trust,
@@ -619,13 +642,19 @@ you cannot, use client logs that show TLS errors. In the test environment:
 For items 3 and 4, do these checks each time:
 
 - Restart Traefik so that it loads the certificate. Delete the SAIA and SLIM
-  pods so that they start with new connections and no cached state. Get the
-  new pod IPs.
+  pods so that they start with new connections and no cached state. Before
+  you run these commands, make sure `oc config current-context` shows the test
+  cluster. Wait for the replacement API pods to be Ready. Record their IPs.
 
   ```bash
   oc -n "$ns" rollout restart "deployment/$gateway"
   oc -n "$ns" rollout status "deployment/$gateway" --timeout=180s
   oc -n ai-platform delete pod -l 'app in (openshift-ai-platform-saia,openshift-ai-platform-slim)'
+  ```
+
+  After the replacement API pods are Ready, get their IPs:
+
+  ```bash
   oc -n ai-platform get pods -o wide -l 'app in (openshift-ai-platform-saia,openshift-ai-platform-slim)'
   ```
 
@@ -652,19 +681,24 @@ For items 3 and 4, do these checks each time:
   ```
 
 - Send a SAIA chat and an AI Toolkit request to an AI Tier model. Both must
-  fail. Each failure must come from TLS setup on the callback connection: a
-  `tls.setup` event with `"side":"server"` and `"result":"failure"` from that
-  client's pod IP, or a certificate verification error in the client log. A
-  token or issuer error without a TLS failure is not a pass.
+  fail. For each request, check the SAIA or SLIM application log. Match the
+  request time and the callback hostname. For item 3, require a certificate
+  verification error for an untrusted CA. For item 4, require a certificate
+  verification error for a hostname mismatch. If TLS connection events are
+  on, use the pod IP, callback hostname, and Traefik port 9443 to confirm
+  which connection failed. A generic TLS failure or a token error is not a
+  pass. An error from the certificate probe is not a pass.
 
 5. Check the SLIM logs for a warning that certificate verification for
    outbound Splunk TLS is disabled.
 6. Restore the valid certificate and the previous TLS store and SNI settings.
+   Repeat the baseline on fresh connections. Both application requests must
+   succeed through the HTTPS callback again.
 
-If a client accepts a bad certificate, or SLIM logs the warning, that client
-does not verify the callback. Keep the HTTP callback and stop. Also stop if you
-cannot run this test or cannot show the TLS failure. The recorded SLIM warning
-in step 1 of this addendum makes this result likely on AI Tier 1.0.1.
+If a client accepts a bad certificate, or SLIM logs the warning, keep the HTTP
+callback and stop. Also stop if you cannot complete the live test or cannot
+show the required certificate errors. The SLIM warning in step 1 of this
+addendum is a known risk on AI Tier 1.0.1.
 
 **Add the new issuer to AI Tier.** Add this entry to `splunk.trustedIssuers` in
 the installer configuration. Keep the existing keys and the old issuer in the
