@@ -260,6 +260,12 @@ upstreams. Do not route to an unauthenticated model server.
 
 ### 1. Configure CA trust and the additional rules
 
+Items marked "step 4 only" are for the HTTPS callback. For BYOLLM only, leave
+them out: the `traefik-callback` SAN, the `splunk-ca.pem` file and its
+`splunk.pem` ConfigMap entry, the `splunk-callback` router, the
+`splunk-management` service, the `splunk-tls` transport, the `splunk-callback`
+entrypoint, the port 9443 policy rule, and the `traefik-callback` Service.
+
 Use PKI-issued certificates. Check the SANs, issuer, validity, key strength,
 and signature algorithm with `openssl x509 -in <certificate.pem> -noout -text`.
 Keep the current SAIA and SLIM certificates. Add serving certificates for the
@@ -270,7 +276,7 @@ credentials in the site's secret store.
 | Caller | CA to trust |
 |---|---|
 | Splunk search runtime and SAIA runtime | CA for `model.apps.example.com` and `oidc.apps.example.com` |
-| SAIA and SLIM Python probes | CA for the private Splunk callback |
+| SAIA and SLIM Python probes (step 4 only) | CA for the private Splunk callback |
 | Model proxy runtime | CA for the private introspection Service |
 | Traefik | Splunk management, model proxy, and Keycloak upstream CAs |
 
@@ -309,7 +315,7 @@ tls:
     - {certFile: /etc/traefik/extra-private/tls.crt, keyFile: /etc/traefik/extra-private/tls.key}
 http:
   routers:
-    splunk-callback:
+    splunk-callback:  # Step 4 only.
       entryPoints: [splunk-callback]
       rule: 'Host(`traefik-callback.ai-platform.svc.cluster.local`) && Method(`GET`) && (Path(`/services/authorization/tokens-keys`) || Path(`/services/authentication/current-context`))'
       service: splunk-management
@@ -342,7 +348,7 @@ http:
           X-Forwarded-Prefix: ''
         customResponseHeaders: {Cache-Control: no-store}
   services:
-    splunk-management:
+    splunk-management:  # Step 4 only.
       loadBalancer:
         passHostHeader: false
         serversTransport: splunk-tls
@@ -358,7 +364,8 @@ http:
         serversTransport: keycloak-tls
         servers: [{url: 'https://keycloak.provider.svc.cluster.local:8443'}]
   serversTransports:
-    splunk-tls: {serverName: splunk-mgmt.example.com, rootCAs: [/etc/traefik/upstream-cas/splunk.pem], insecureSkipVerify: false}
+    splunk-tls:  # Step 4 only.
+      {serverName: splunk-mgmt.example.com, rootCAs: [/etc/traefik/upstream-cas/splunk.pem], insecureSkipVerify: false}
     model-tls: {serverName: model-auth.provider.svc.cluster.local, rootCAs: [/etc/traefik/upstream-cas/model.pem], insecureSkipVerify: false}
     keycloak-tls: {serverName: keycloak.provider.svc.cluster.local, rootCAs: [/etc/traefik/upstream-cas/oidc.pem], insecureSkipVerify: false}
 ```
@@ -369,8 +376,8 @@ certificates, not on the CA bundles or keys.
 | File | Contents | Required DNS SANs on the server certificate |
 |---|---|---|
 | `public-fullchain.pem`, `public.key` | Public serving chain and matching private key | `model.apps.example.com`, `oidc.apps.example.com` |
-| `private-fullchain.pem`, `private.key` | Private serving chain and matching private key | `traefik-callback.ai-platform.svc.cluster.local`, `traefik-introspection.ai-platform.svc.cluster.local` |
-| `splunk-ca.pem` | Splunk management CA bundle | `splunk-mgmt.example.com` |
+| `private-fullchain.pem`, `private.key` | Private serving chain and matching private key | `traefik-callback.ai-platform.svc.cluster.local` (step 4 only), `traefik-introspection.ai-platform.svc.cluster.local` |
+| `splunk-ca.pem` | Splunk management CA bundle (step 4 only) | `splunk-mgmt.example.com` |
 | `model-ca.pem` | Model proxy CA bundle | `model-auth.provider.svc.cluster.local` |
 | `oidc-ca.pem` | Keycloak CA bundle | `keycloak.provider.svc.cluster.local` |
 | `gateway-ca.pem` | CA bundle for the client-facing probe in step 3 of this addendum | `oidc.apps.example.com` |
@@ -408,7 +415,7 @@ containers:
   - name: traefik
     args: # Append these arguments. Keep the existing ones.
       - --providers.file.directory=/etc/traefik/extra-routes
-      - --entrypoints.splunk-callback.address=:9443
+      - --entrypoints.splunk-callback.address=:9443  # Step 4 only.
       - --entrypoints.oidc-introspection.address=:9444
     volumeMounts: # Append these mounts.
       - {name: extra-routes, mountPath: /etc/traefik/extra-routes, readOnly: true}
@@ -446,6 +453,7 @@ oc -n openshift-ingress-operator get ingresscontroller default \
 
 ```yaml
 # Add under spec.ingress in the policy that selects Traefik pods.
+# Step 4 only: the port 9443 rule.
 - from:
     - podSelector: {matchLabels: {app: openshift-ai-platform-saia}}
     - podSelector: {matchLabels: {app: openshift-ai-platform-slim}}
@@ -511,6 +519,7 @@ Create no OpenShift Routes for either private Service. Add DNS for the model
 and OIDC hostnames to the OpenShift ingress address that serves SAIA and SLIM.
 
 ```bash
+# Step 4 only: the traefik-callback Service.
 oc -n "$ns" expose "deployment/$gateway" --name=traefik-callback \
   --type=ClusterIP --port=8443 --target-port=9443
 oc -n "$ns" expose "deployment/$gateway" --name=traefik-introspection \
@@ -542,8 +551,10 @@ oc -n "$ns" create route passthrough ai-tier-oidc --service="$public_svc" \
 
 ### 3. Verify the BYOLLM routes
 
-The BYOLLM routes do not use the Splunk issuer. Run these checks with the
-current callback. You do not have to change the issuer to use BYOLLM.
+The BYOLLM routes do not use the Splunk issuer. You do not have to change the
+issuer to use BYOLLM. SAIA and AI Toolkit still validate the Splunk token, so
+these checks need a working Splunk callback. The HTTP callback from step 3 of
+the main procedure works for this.
 
 From a client that can reach the gateway, set the local path to `gateway-ca.pem`:
 
@@ -579,24 +590,81 @@ this step, keep the HTTP callback from
 The BYOLLM routes continue to work with it.
 
 **Test the callback clients first.** Use a test environment with the same SAIA
-and SLIM builds as production. Do not run this test on the production search
-head. In the test environment:
+and SLIM builds as production. Complete steps 1 to 3 of this addendum there,
+including the step 4 only items. Do not run this test on the production search
+head. Turn on the TLS connection events from
+[5. Log TLS connections](#5-log-tls-connections) in the test environment. If
+you cannot, use client logs that show TLS errors. In the test environment:
 
-1. Serve the private callback with a certificate from a CA that the SAIA and
-   SLIM images do not trust.
-2. Set the test search head's `issuer_uri` to the callback URL, restart it,
-   and sign in again.
-3. Send a SAIA chat and an AI Toolkit request to an AI Tier model. Both must
-   fail token validation.
-4. Repeat items 1 to 3 with a trusted certificate that does not have the
-   callback DNS name as a SAN. Both requests must fail again.
+1. Add the callback URL to `splunk.trustedIssuers` in the test installer
+   configuration and run the install command. Set the test search head's
+   `issuer_uri` to the callback URL, restart Splunk, and sign in again.
+2. **Baseline.** Serve the valid private certificate. Send a SAIA chat and an
+   AI Toolkit request to an AI Tier model. Both must succeed. Confirm that
+   both clients used the callback: for each SAIA and SLIM pod IP, the Traefik
+   log has a `tls.setup` event with `"side":"server"`, the callback DNS name in
+   `server_name`, and `"result":"success"`. If the baseline fails, fix it
+   before you continue.
+3. **Untrusted CA.** Serve a certificate that has the callback DNS name as a
+   SAN but comes from a CA that the SAIA and SLIM images do not trust.
+4. **Wrong hostname.** Serve a certificate from a CA that the images trust,
+   without the callback DNS name. Traefik
+   [selects a certificate by SNI](https://doc.traefik.io/traefik/v3.6/reference/routing-configuration/http/tls/tls-certificates/#certificate-selection-sni).
+   If no certificate matches, it serves the default certificate of its TLS
+   store, or it rejects the handshake when strict SNI is on. For this case,
+   remove the callback certificate, set the test certificate as the default
+   certificate of the TLS store, and turn off strict SNI in the test
+   environment.
+
+For items 3 and 4, do these checks each time:
+
+- Restart Traefik so that it loads the certificate. Delete the SAIA and SLIM
+  pods so that they start with new connections and no cached state. Get the
+  new pod IPs.
+
+  ```bash
+  oc -n "$ns" rollout restart "deployment/$gateway"
+  oc -n "$ns" rollout status "deployment/$gateway" --timeout=180s
+  oc -n ai-platform delete pod -l 'app in (openshift-ai-platform-saia,openshift-ai-platform-slim)'
+  oc -n ai-platform get pods -o wide -l 'app in (openshift-ai-platform-saia,openshift-ai-platform-slim)'
+  ```
+
+- From a SAIA API pod, confirm that Traefik presents the test certificate.
+  The probe reads the certificate only and sends no request. The two
+  fingerprints must be the same.
+
+  ```bash
+  pod='<SAIA API pod name>'
+  container='<API container name>'
+  oc -n ai-platform exec -i "$pod" -c "$container" -- python - <<'PY'
+  import hashlib, socket, ssl
+
+  host = "traefik-callback.ai-platform.svc.cluster.local"
+  ctx = ssl.create_default_context()
+  ctx.check_hostname = False
+  ctx.verify_mode = ssl.CERT_NONE  # Read the certificate only.
+  with socket.create_connection((host, 8443), timeout=10) as sock:
+      with ctx.wrap_socket(sock, server_hostname=host) as tls:
+          der = tls.getpeercert(binary_form=True)
+  print(":".join(f"{b:02X}" for b in hashlib.sha256(der).digest()))
+  PY
+  openssl x509 -in /secure/path/to/test-certificate.pem -noout -fingerprint -sha256
+  ```
+
+- Send a SAIA chat and an AI Toolkit request to an AI Tier model. Both must
+  fail. Each failure must come from TLS setup on the callback connection: a
+  `tls.setup` event with `"side":"server"` and `"result":"failure"` from that
+  client's pod IP, or a certificate verification error in the client log. A
+  token or issuer error without a TLS failure is not a pass.
+
 5. Check the SLIM logs for a warning that certificate verification for
    outbound Splunk TLS is disabled.
+6. Restore the valid certificate and the previous TLS store and SNI settings.
 
-If a request succeeds with a bad certificate, or SLIM logs the warning, that
-client does not verify the callback. Keep the HTTP callback and stop. Also
-stop if you cannot run this test. The recorded SLIM warning in step 1 of this
-addendum makes this result likely on AI Tier 1.0.1.
+If a client accepts a bad certificate, or SLIM logs the warning, that client
+does not verify the callback. Keep the HTTP callback and stop. Also stop if you
+cannot run this test or cannot show the TLS failure. The recorded SLIM warning
+in step 1 of this addendum makes this result likely on AI Tier 1.0.1.
 
 **Add the new issuer to AI Tier.** Add this entry to `splunk.trustedIssuers` in
 the installer configuration. Keep the existing keys and the old issuer in the
